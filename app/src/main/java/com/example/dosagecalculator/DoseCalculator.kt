@@ -1,0 +1,359 @@
+package com.example.dosagecalculator
+
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToLong
+
+// ────────────────────────────────────────────────
+// Options
+// ────────────────────────────────────────────────
+
+data class FrequencyOption(val label: String, val pinsPerWeek: Double)
+
+/** [markMl] is the assumed spacing of printed marks; real syringes can differ. */
+data class SyringeOption(
+    val label: String,
+    val capacityMl: Double,
+    val isU100: Boolean,
+    val markMl: Double
+)
+
+val SYRINGE_OPTIONS = listOf(
+    SyringeOption("0.3 mL Insulin (30u)", 0.3, true, 0.01),
+    SyringeOption("0.5 mL Insulin (50u)", 0.5, true, 0.01),
+    SyringeOption("1.0 mL Insulin (100u)", 1.0, true, 0.02),
+    SyringeOption("3.0 mL Luer", 3.0, false, 0.1)
+)
+val DEFAULT_SYRINGE = SYRINGE_OPTIONS[2]
+
+val FREQUENCY_OPTIONS = listOf(
+    FrequencyOption("Once Weekly (1x/wk)", 1.0),
+    FrequencyOption("Twice Weekly (2x/wk)", 2.0),
+    FrequencyOption("Every 3 Days (E3D)", 7.0 / 3.0),
+    FrequencyOption("Every Other Day (EOD)", 3.5),
+    FrequencyOption("Daily (ED)", 7.0)
+)
+val DEFAULT_FREQUENCY = FREQUENCY_OPTIONS[1]
+
+private const val EPSILON = 1e-9
+private const val OFF_MARK_WARNING_FRACTION = 0.05
+
+// ────────────────────────────────────────────────
+// Input validation
+// ────────────────────────────────────────────────
+
+sealed interface DecimalInput {
+    data class Valid(val value: Double) : DecimalInput
+    data class Problem(val message: String) : DecimalInput
+}
+
+private val PLAIN_DECIMAL = Regex("""\d+\.?\d*|\.\d+""")
+private val THOUSANDS_GROUPED = Regex("""[1-9]\d{0,2}(,\d{3})+""")
+
+/** Keeps the comma so that [parsePositive] can read it, rather than dropping it and turning 2,5 into 25. */
+fun sanitizeDecimalInput(raw: String): String =
+    raw.filter { it in '0'..'9' || it == '.' || it == ',' }
+
+fun parsePositive(input: String): DecimalInput {
+    val text = input.trim()
+    if (text.isEmpty()) return DecimalInput.Problem("Required")
+    if (THOUSANDS_GROUPED.matches(text)) return DecimalInput.Problem("Use 1.5 or 1500")
+    val normalized = text.replace(',', '.')
+    if (!PLAIN_DECIMAL.matches(normalized)) return DecimalInput.Problem("Not a number")
+    val value = normalized.toDouble()
+    return when {
+        value.isInfinite() -> DecimalInput.Problem("Not a number")
+        value <= 0.0 -> DecimalInput.Problem("Must be above 0")
+        else -> DecimalInput.Valid(value)
+    }
+}
+
+fun fieldError(input: String): String? = (parsePositive(input) as? DecimalInput.Problem)?.message
+
+sealed interface CalcResult<out T> {
+    data class Ok<T>(val value: T) : CalcResult<T>
+    data class Invalid(val problems: List<String>) : CalcResult<Nothing>
+}
+
+private class ProblemCollector {
+    val problems = mutableListOf<String>()
+
+    fun positive(label: String, input: String): Double =
+        when (val parsed = parsePositive(input)) {
+            is DecimalInput.Valid -> parsed.value
+            is DecimalInput.Problem -> {
+                problems += "$label: ${parsed.message}"
+                0.0
+            }
+        }
+}
+
+// ────────────────────────────────────────────────
+// Syringe readings
+// ────────────────────────────────────────────────
+
+data class SyringeReading(
+    val exactMl: Double,
+    val markMl: Double,
+    val overCapacity: Boolean,
+    val belowSmallestMark: Boolean
+) {
+    val offMarkFraction: Double
+        get() = if (exactMl > 0.0) abs(markMl - exactMl) / exactMl else 0.0
+}
+
+fun readSyringe(volumeMl: Double, syringe: SyringeOption): SyringeReading {
+    val marks = (volumeMl / syringe.markMl).roundToLong()
+    return SyringeReading(
+        exactMl = volumeMl,
+        markMl = marks * syringe.markMl,
+        overCapacity = volumeMl > syringe.capacityMl + EPSILON,
+        belowSmallestMark = marks == 0L
+    )
+}
+
+fun formatVolume(volumeMl: Double, syringe: SyringeOption): String =
+    if (syringe.isU100) {
+        String.format(Locale.US, "%.1f u (%.2f mL)", volumeMl * 100.0, volumeMl)
+    } else {
+        String.format(Locale.US, "%.2f mL", volumeMl)
+    }
+
+fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
+    if (syringe.isU100) {
+        String.format(Locale.US, "%.0f u", volumeMl * 100.0)
+    } else {
+        String.format(Locale.US, "%.1f mL", volumeMl)
+    }
+
+fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<String> {
+    val warnings = mutableListOf<String>()
+    if (reading.overCapacity) {
+        warnings += "Over capacity: ${formatVolume(reading.exactMl, syringe)} will not fit in " +
+            "this ${syringe.label} syringe. Split the dose or use a larger syringe."
+    }
+    if (reading.belowSmallestMark) {
+        warnings += "Too small to measure: below the smallest mark on this syringe."
+    } else if (reading.offMarkFraction > OFF_MARK_WARNING_FRACTION) {
+        warnings += String.format(
+            Locale.US,
+            "The nearest mark is %.0f%% away from this dose.",
+            reading.offMarkFraction * 100.0
+        )
+    }
+    return warnings
+}
+
+// ────────────────────────────────────────────────
+// Peptide reconstitution
+// ────────────────────────────────────────────────
+
+data class PeptideResult(
+    val concMcgPerMl: Double,
+    val drawMl: Double,
+    val reading: SyringeReading,
+    val markDoseMcg: Double,
+    val dosesInVial: Int
+)
+
+fun calculatePeptide(
+    vialMgInput: String,
+    bacWaterMlInput: String,
+    doseMcgInput: String,
+    syringe: SyringeOption
+): CalcResult<PeptideResult> {
+    val collector = ProblemCollector()
+    val vialMg = collector.positive("Vial", vialMgInput)
+    val bacWaterMl = collector.positive("BAC water", bacWaterMlInput)
+    val doseMcg = collector.positive("Dose", doseMcgInput)
+    if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
+
+    val concMcgPerMl = (vialMg * 1000.0) / bacWaterMl
+    val drawMl = doseMcg / concMcgPerMl
+    val reading = readSyringe(drawMl, syringe)
+    return CalcResult.Ok(
+        PeptideResult(
+            concMcgPerMl = concMcgPerMl,
+            drawMl = drawMl,
+            reading = reading,
+            markDoseMcg = reading.markMl * concMcgPerMl,
+            dosesInVial = wholeDoses(bacWaterMl, drawMl)
+        )
+    )
+}
+
+// ────────────────────────────────────────────────
+// Multi-peptide blend
+// ────────────────────────────────────────────────
+
+data class BlendInput(val name: String, val mgInput: String)
+
+data class BlendLine(
+    val name: String,
+    val concMcgPerMl: Double,
+    val deliveredMcg: Double,
+    val markDeliveredMcg: Double
+)
+
+data class BlendResult(
+    val drawMl: Double,
+    val reading: SyringeReading,
+    val dosesInVial: Int,
+    val weeksOfSupply: Double,
+    val lines: List<BlendLine>
+)
+
+fun calculateBlend(
+    peptides: List<BlendInput>,
+    bacWaterMlInput: String,
+    targetDoseInput: String,
+    primaryIndex: Int,
+    syringe: SyringeOption,
+    pinsPerWeek: Double
+): CalcResult<BlendResult> {
+    val collector = ProblemCollector()
+    val bacWaterMl = collector.positive("BAC water", bacWaterMlInput)
+    val targetDoseMcg = collector.positive("Target dose", targetDoseInput)
+    val amountsMg = peptides.map { collector.positive(it.name.ifBlank { "Peptide" }, it.mgInput) }
+    if (primaryIndex !in peptides.indices) collector.problems += "Choose which peptide the dose is based on"
+    if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
+
+    val concentrations = amountsMg.map { (it * 1000.0) / bacWaterMl }
+    val drawMl = targetDoseMcg / concentrations[primaryIndex]
+    val reading = readSyringe(drawMl, syringe)
+    val dosesInVial = wholeDoses(bacWaterMl, drawMl)
+    return CalcResult.Ok(
+        BlendResult(
+            drawMl = drawMl,
+            reading = reading,
+            dosesInVial = dosesInVial,
+            weeksOfSupply = dosesInVial / pinsPerWeek,
+            lines = peptides.mapIndexed { idx, peptide ->
+                BlendLine(
+                    name = peptide.name,
+                    concMcgPerMl = concentrations[idx],
+                    deliveredMcg = concentrations[idx] * drawMl,
+                    markDeliveredMcg = concentrations[idx] * reading.markMl
+                )
+            }
+        )
+    )
+}
+
+/** Where the primary peptide ends up after removing [removedIndex], or -1 if it was the one removed. */
+fun primaryIndexAfterRemoval(primaryIndex: Int, removedIndex: Int): Int = when {
+    removedIndex == primaryIndex -> -1
+    removedIndex < primaryIndex -> primaryIndex - 1
+    else -> primaryIndex
+}
+
+// ────────────────────────────────────────────────
+// Oil stack
+// ────────────────────────────────────────────────
+
+data class CompoundInput(
+    val name: String,
+    val concInput: String,
+    val weeklyDoseInput: String,
+    val vialMlInput: String
+)
+
+data class CompoundLine(
+    val name: String,
+    val pinMg: Double,
+    val drawMl: Double,
+    val reading: SyringeReading,
+    val markDeliveredMg: Double,
+    val weeksOfSupply: Double,
+    val mlForCycle: Double,
+    val vialsForCycle: Int
+)
+
+data class StackResult(
+    val lines: List<CompoundLine>,
+    val totalPins: Int,
+    val total: SyringeReading
+)
+
+fun calculateStack(
+    compounds: List<CompoundInput>,
+    syringe: SyringeOption,
+    frequency: FrequencyOption,
+    cycleWeeksInput: String
+): CalcResult<StackResult> {
+    val collector = ProblemCollector()
+    val cycleWeeks = collector.positive("Length", cycleWeeksInput)
+    val parsed = compounds.mapIndexed { idx, compound ->
+        val label = compound.name.ifBlank { "Compound ${idx + 1}" }
+        Triple(
+            collector.positive("$label concentration", compound.concInput),
+            collector.positive("$label weekly dose", compound.weeklyDoseInput),
+            collector.positive("$label vial", compound.vialMlInput)
+        )
+    }
+    if (compounds.isEmpty()) collector.problems += "Add at least one compound"
+    if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
+
+    val totalPins = floor(cycleWeeks * frequency.pinsPerWeek + EPSILON).toInt()
+    var runningMl = 0.0
+    var previousMarkMl = 0.0
+    val lines = compounds.mapIndexed { idx, compound ->
+        val (conc, weeklyMg, vialMl) = parsed[idx]
+        val pinMg = weeklyMg / frequency.pinsPerWeek
+        val drawMl = pinMg / conc
+        runningMl += drawMl
+        val reading = readSyringe(runningMl, syringe)
+        val markDeliveredMg = (reading.markMl - previousMarkMl) * conc
+        previousMarkMl = reading.markMl
+        val mlForCycle = drawMl * totalPins
+        CompoundLine(
+            name = compound.name,
+            pinMg = pinMg,
+            drawMl = drawMl,
+            reading = reading,
+            markDeliveredMg = markDeliveredMg,
+            weeksOfSupply = (vialMl / drawMl) / frequency.pinsPerWeek,
+            mlForCycle = mlForCycle,
+            vialsForCycle = ceil(mlForCycle / vialMl - EPSILON).toInt()
+        )
+    }
+    return CalcResult.Ok(StackResult(lines, totalPins, lines.last().reading))
+}
+
+private fun wholeDoses(totalMl: Double, drawMl: Double): Int =
+    floor(totalMl / drawMl + EPSILON).toInt()
+
+// ────────────────────────────────────────────────
+// Scheduling
+// ────────────────────────────────────────────────
+
+/** Spreads doses over whole days, so twice weekly lands on days 0, 3, 7, 10, 14 rather than drifting by 12 hours. */
+fun occurrenceDayOffset(index: Int, pinsPerWeek: Double): Int =
+    floor(index * 7.0 / pinsPerWeek + EPSILON).toInt()
+
+/** The first occurrence strictly after [afterMillis], stepping in calendar days so the clock time survives DST. */
+fun nextOccurrence(
+    startMillis: Long,
+    pinsPerWeek: Double,
+    afterMillis: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): Long {
+    var index = 0
+    while (true) {
+        val calendar = Calendar.getInstance(timeZone).apply {
+            timeInMillis = startMillis
+            add(Calendar.DAY_OF_YEAR, occurrenceDayOffset(index, pinsPerWeek))
+        }
+        if (calendar.timeInMillis > afterMillis) return calendar.timeInMillis
+        index++
+    }
+}
+
+/** Sites never used come first, then whichever was used longest ago. */
+fun suggestNextSite(sites: List<String>, usedNewestFirst: List<String>): String? =
+    sites.firstOrNull { it !in usedNewestFirst }
+        ?: sites.maxByOrNull { usedNewestFirst.indexOf(it) }

@@ -44,9 +44,6 @@ import java.util.Locale
 // Models
 // ────────────────────────────────────────────────
 
-data class FrequencyOption(val label: String, val pinsPerWeek: Double)
-data class SyringeOption(val label: String, val capacityMl: Double, val isU100: Boolean)
-
 class CompoundState(
     initialName: String,
     initialConc: String,
@@ -106,20 +103,8 @@ class StackViewModel : ViewModel() {
         Color(0xFFFBBF24), Color(0xFFF472B6)
     )
 
-    val syringeOptions = listOf(
-        SyringeOption("0.3 mL Insulin (30u)", 0.3, true),
-        SyringeOption("0.5 mL Insulin (50u)", 0.5, true),
-        SyringeOption("1.0 mL Insulin (100u)", 1.0, true),
-        SyringeOption("3.0 mL Luer", 3.0, false)
-    )
-
-    val frequencies = listOf(
-        FrequencyOption("Once Weekly (1x/wk)", 1.0),
-        FrequencyOption("Twice Weekly (2x/wk)", 2.0),
-        FrequencyOption("Every 3 Days (E3D)", 7.0 / 3.0),
-        FrequencyOption("Every Other Day (EOD)", 3.5),
-        FrequencyOption("Daily (ED)", 7.0)
-    )
+    val syringeOptions = SYRINGE_OPTIONS
+    val frequencies = FREQUENCY_OPTIONS
 
     var compounds = mutableStateListOf<CompoundState>()
     var selectedSyringe by mutableStateOf(syringeOptions[2])
