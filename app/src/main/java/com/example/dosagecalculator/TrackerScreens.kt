@@ -6,17 +6,21 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,14 +29,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private const val VISIBLE_LOG_ENTRIES = 50
+enum class LogSection(val label: String) {
+    HISTORY("History"),
+    CALENDAR("Calendar"),
+    REMINDERS("Reminders")
+}
 
 // ────────────────────────────────────────────────
 // ViewModel for the log, reminders and vials
@@ -49,6 +54,7 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         private set
     var unreadableRecords by mutableIntStateOf(0)
         private set
+    var draft by mutableStateOf<LogDraft?>(null)
 
     init {
         reload()
@@ -60,41 +66,95 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         val log = TrackingStore.loadLog(app)
         val storedVials = TrackingStore.loadVials(app)
         val storedReminders = TrackingStore.loadReminders(app)
-        entries = log.items
+        entries = log.items.sortedByDescending { it.takenAtMillis }
         vials = storedVials.items
         reminders = storedReminders.items
         unreadableRecords = log.skipped + storedVials.skipped + storedReminders.skipped
     }
 
-    fun logInjection(
-        compound: String,
-        doseAmount: String,
-        doseUnit: String,
-        site: String,
-        vial: VialRecord?,
-        volumeMl: Double?
+    fun startDraft(
+        compound: String = "",
+        doseAmount: String = "",
+        doseUnit: String = DOSE_UNITS[0],
+        volumeMl: Double? = null,
+        takenAtMillis: Long = System.currentTimeMillis(),
+        reminderId: String? = null
     ) {
-        val entry = InjectionEntry(
-            id = UUID.randomUUID().toString(),
-            takenAtMillis = System.currentTimeMillis(),
-            compound = compound.trim(),
+        val name = compound.trim()
+        draft = LogDraft(
+            compound = name,
             doseAmount = doseAmount,
             doseUnit = doseUnit,
-            site = site,
-            vialId = vial?.id,
-            volumeMl = volumeMl
+            volumeInput = volumeMl?.let(::trimNumber).orEmpty(),
+            takenAtMillis = takenAtMillis,
+            site = null,
+            vialId = vials.find { it.name.equals(name, ignoreCase = true) }?.id,
+            reminderId = reminderId
+                ?: reminders.find { it.label.equals(name, ignoreCase = true) }?.id
         )
-        updateEntries(listOf(entry) + entries)
-        if (vial != null && volumeMl != null) updateVial(vial.id) { it.afterDraw(volumeMl) }
     }
+
+    /** Logging a past dose keeps its scheduled time, so it lands on the right day. */
+    fun startDraftForReminder(reminderId: String, atMillis: Long? = null) {
+        val reminder = reminders.find { it.id == reminderId } ?: return
+        startDraft(
+            compound = reminder.label,
+            doseAmount = reminder.doseAmount,
+            doseUnit = reminder.doseUnit,
+            takenAtMillis = minOf(atMillis ?: Long.MAX_VALUE, System.currentTimeMillis()),
+            reminderId = reminder.id
+        )
+    }
+
+    fun startEditing(entry: InjectionEntry) {
+        draft = LogDraft(
+            compound = entry.compound,
+            doseAmount = entry.doseAmount,
+            doseUnit = entry.doseUnit,
+            volumeInput = entry.volumeMl?.let(::trimNumber).orEmpty(),
+            takenAtMillis = entry.takenAtMillis,
+            site = entry.site,
+            vialId = entry.vialId,
+            reminderId = entry.reminderId,
+            editingId = entry.id
+        )
+    }
+
+    /** Returns the vial the dose came from, if logging it left that vial running low. */
+    fun saveDraft(site: String): VialRecord? {
+        val current = draft ?: return null
+        val editing = entries.find { it.id == current.editingId }
+        editing?.let(::restoreVolume)
+
+        val volumeMl = (parsePositive(current.volumeInput) as? DecimalInput.Valid)?.value
+        val entry = InjectionEntry(
+            id = editing?.id ?: UUID.randomUUID().toString(),
+            takenAtMillis = current.takenAtMillis,
+            compound = current.compound.trim(),
+            doseAmount = current.doseAmount,
+            doseUnit = current.doseUnit,
+            site = site,
+            vialId = current.vialId,
+            volumeMl = volumeMl,
+            reminderId = current.reminderId
+        )
+        updateEntries(entries.filter { it.id != entry.id } + entry)
+        if (current.vialId != null && volumeMl != null) {
+            updateVial(current.vialId) { it.afterDraw(volumeMl) }
+        }
+        draft = null
+        return vials.find { it.id == current.vialId }?.takeIf { forecast(it)?.isLow == true }
+    }
+
+    fun forecast(vial: VialRecord): VialForecast? =
+        forecastVial(vial, reminders, entries, System.currentTimeMillis())
 
     /** Returns an undo action. Any volume the entry took from a vial goes back with it. */
     fun deleteEntry(entry: InjectionEntry): () -> Unit {
-        val previousEntries = entries
         updateEntries(entries - entry)
         restoreVolume(entry)
         return {
-            updateEntries(previousEntries)
+            updateEntries(entries + entry)
             if (entry.vialId != null && entry.volumeMl != null) {
                 updateVial(entry.vialId) { it.afterDraw(entry.volumeMl) }
             }
@@ -126,25 +186,32 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Returns an undo action. */
     fun deleteVial(vial: VialRecord): () -> Unit {
-        val previous = vials
         updateVials(vials - vial)
-        return { updateVials(previous) }
+        return { updateVials(vials + vial) }
     }
 
-    fun addReminder(label: String, frequency: FrequencyOption, hour: Int, minute: Int) {
+    fun addReminder(
+        label: String,
+        frequency: FrequencyOption,
+        startDayMillis: Long,
+        hour: Int,
+        minute: Int,
+        doseAmount: String,
+        doseUnit: String,
+        cycleWeeks: Double?
+    ) {
         val now = System.currentTimeMillis()
-        val startToday = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val chosen = withTime(startDayMillis, hour, minute)
+        val isEarlierToday = chosen <= now && startOfDay(chosen) == startOfDay(now)
         val reminder = ReminderRecord(
             id = UUID.randomUUID().toString(),
             label = label.trim(),
             frequencyLabel = frequency.label,
-            startMillis = if (startToday > now) startToday else addDays(startToday, 1),
-            enabled = true
+            startMillis = if (isEarlierToday) addDays(chosen, 1) else chosen,
+            enabled = true,
+            doseAmount = doseAmount,
+            doseUnit = doseUnit,
+            cycleWeeks = cycleWeeks
         )
         updateReminders(reminders + reminder)
         ReminderScheduler.schedule(app, reminder)
@@ -158,18 +225,17 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Returns an undo action. */
     fun deleteReminder(reminder: ReminderRecord): () -> Unit {
-        val previous = reminders
         updateReminders(reminders - reminder)
         ReminderScheduler.cancel(app, reminder.id)
         return {
-            updateReminders(previous)
+            updateReminders(reminders + reminder)
             ReminderScheduler.schedule(app, reminder)
         }
     }
 
     private fun updateEntries(updated: List<InjectionEntry>) {
-        entries = updated
-        TrackingStore.saveLog(app, updated)
+        entries = updated.sortedByDescending { it.takenAtMillis }
+        TrackingStore.saveLog(app, entries)
     }
 
     private fun updateVials(updated: List<VialRecord>) {
@@ -188,40 +254,166 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 }
 
 // ────────────────────────────────────────────────
-// Injection Log Screen
+// Log Screen
 // ────────────────────────────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InjectionLogScreen(viewModel: TrackerViewModel = viewModel()) {
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-
-    var compound by rememberSaveable { mutableStateOf("") }
-    var doseAmount by rememberSaveable { mutableStateOf("") }
-    var doseUnit by rememberSaveable { mutableStateOf(DOSE_UNITS[0]) }
-    var volumeInput by rememberSaveable { mutableStateOf("") }
-    var selectedVialId by rememberSaveable { mutableStateOf<String?>(null) }
-    var chosenSite by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val selectedVial = viewModel.vials.find { it.id == selectedVialId }
-    val suggestedSite = suggestNextSite(INJECTION_SITES, viewModel.entries.map { it.site })
-    val site = chosenSite ?: suggestedSite ?: INJECTION_SITES[0]
-    val canLog = compound.isNotBlank() && fieldError(doseAmount) == null &&
-        (selectedVial == null || fieldError(volumeInput) == null)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        if (viewModel.unreadableRecords > 0) {
-            WarningText("${viewModel.unreadableRecords} saved record(s) couldn't be read and were skipped.")
+fun LogScreen(
+    viewModel: TrackerViewModel = viewModel(),
+    section: LogSection,
+    onSectionChange: (LogSection) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            LogSection.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = section == option,
+                    onClick = { onSectionChange(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, LogSection.entries.size),
+                    label = { Text(option.label) }
+                )
+            }
         }
 
-        TrackerCard("LOG AN INJECTION") {
+        if (viewModel.unreadableRecords > 0) {
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                WarningText("${viewModel.unreadableRecords} saved record(s) couldn't be read and were skipped.")
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (section) {
+                LogSection.HISTORY -> HistoryList(viewModel)
+                LogSection.CALENDAR -> DoseCalendar(viewModel)
+                LogSection.REMINDERS -> ReminderList(viewModel)
+            }
+            if (section != LogSection.REMINDERS) {
+                AddButton(
+                    label = "Log Dose",
+                    onClick = { viewModel.startDraft() },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
+    }
+
+    if (viewModel.draft != null) LogEntrySheet(viewModel)
+}
+
+@Composable
+fun AddButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+        text = { Text(label) },
+        modifier = modifier.padding(16.dp)
+    )
+}
+
+@Composable
+private fun HistoryList(viewModel: TrackerViewModel) {
+    val messages = LocalMessages.current
+
+    if (viewModel.entries.isEmpty()) {
+        EmptyMessage("No injections logged yet.")
+        return
+    }
+
+    val entriesByDay = viewModel.entries.groupBy { startOfDay(it.takenAtMillis) }
+    LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+        entriesByDay.forEach { (day, entries) ->
+            item(key = day) {
+                Text(
+                    formatDate(day),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
+                )
+            }
+            items(entries, key = { it.id }) { entry ->
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            "${entry.compound}: ${entry.doseAmount} ${entry.doseUnit}",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    supportingContent = {
+                        Text("${formatTime(entry.takenAtMillis)}  •  ${entry.site}")
+                    },
+                    trailingContent = {
+                        IconButton(onClick = {
+                            val undo = viewModel.deleteEntry(entry)
+                            messages.offerUndo("Entry deleted", undo)
+                        }) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete ${entry.compound} entry",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    },
+                    modifier = Modifier.clickable { viewModel.startEditing(entry) }
+                )
+            }
+        }
+    }
+}
+
+// ────────────────────────────────────────────────
+// Log Entry Sheet
+// ────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LogEntrySheet(viewModel: TrackerViewModel) {
+    val messages = LocalMessages.current
+    val draft = viewModel.draft ?: return
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
+
+    val selectedVial = viewModel.vials.find { it.id == draft.vialId }
+    val selectedReminder = viewModel.reminders.find { it.id == draft.reminderId }
+    val suggestedSite = suggestNextSite(INJECTION_SITES, viewModel.entries.map { it.site })
+    val site = draft.site ?: suggestedSite ?: INJECTION_SITES[0]
+    val volumeMl = (parsePositive(draft.volumeInput) as? DecimalInput.Valid)?.value
+    val isFuture = draft.takenAtMillis > System.currentTimeMillis()
+    val hasValidVolume = draft.volumeInput.isBlank() && selectedVial == null || volumeMl != null
+    val canSave = draft.compound.isNotBlank() && fieldError(draft.doseAmount) == null &&
+        hasValidVolume && !isFuture
+    val takenAt = Calendar.getInstance().apply { timeInMillis = draft.takenAtMillis }
+
+    ModalBottomSheet(
+        onDismissRequest = { viewModel.draft = null },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                if (draft.editingId == null) "Log Injection" else "Edit Injection",
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (viewModel.reminders.isNotEmpty()) {
+                OptionDropdown(
+                    label = "Scheduled Dose (optional)",
+                    selected = selectedReminder,
+                    options = listOf<ReminderRecord?>(null) + viewModel.reminders,
+                    optionLabel = { it?.label ?: "None" },
+                    onSelect = { viewModel.draft = draft.copy(reminderId = it?.id) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (viewModel.vials.isNotEmpty()) {
                 OptionDropdown(
                     label = "From Vial (optional)",
@@ -229,14 +421,17 @@ fun InjectionLogScreen(viewModel: TrackerViewModel = viewModel()) {
                     options = listOf<VialRecord?>(null) + viewModel.vials,
                     optionLabel = { it?.name ?: "None" },
                     onSelect = { vial ->
-                        selectedVialId = vial?.id
-                        vial?.let { compound = it.name }
-                    }
+                        viewModel.draft = draft.copy(
+                            vialId = vial?.id,
+                            compound = draft.compound.ifBlank { vial?.name.orEmpty() }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             OutlinedTextField(
-                value = compound,
-                onValueChange = { compound = it },
+                value = draft.compound,
+                onValueChange = { viewModel.draft = draft.copy(compound = it) },
                 label = { Text("Compound") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -246,10 +441,253 @@ fun InjectionLogScreen(viewModel: TrackerViewModel = viewModel()) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DecimalField(
+                    value = draft.doseAmount,
+                    onValueChange = { viewModel.draft = draft.copy(doseAmount = it) },
+                    label = "Dose",
+                    modifier = Modifier.weight(1f),
+                    flagEmpty = false
+                )
+                OptionDropdown(
+                    label = "Unit",
+                    selected = draft.doseUnit,
+                    options = DOSE_UNITS,
+                    optionLabel = { it },
+                    onSelect = { viewModel.draft = draft.copy(doseUnit = it) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            DecimalField(
+                value = draft.volumeInput,
+                onValueChange = { viewModel.draft = draft.copy(volumeInput = it) },
+                label = if (selectedVial == null) "Volume (mL, optional)" else "Volume Drawn (mL)",
+                modifier = Modifier.fillMaxWidth(),
+                flagEmpty = false
+            )
+            selectedVial?.let { vial ->
+                val alreadyDrawn = viewModel.entries
+                    .find { it.id == draft.editingId && it.vialId == vial.id }
+                    ?.volumeMl ?: 0.0
+                if (volumeMl != null && volumeMl > vial.remainingMl + alreadyDrawn + EPSILON) {
+                    WarningText("This is more than the vial has left on record.")
+                }
+                if (vial.isPastDiscard(draft.takenAtMillis)) {
+                    WarningText("This vial is past the discard date you set.")
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(formatDate(draft.takenAtMillis))
+                }
+                OutlinedButton(
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(formatTime(draft.takenAtMillis))
+                }
+            }
+            if (isFuture) WarningText("That time is in the future.")
+            OptionDropdown(
+                label = "Site",
+                selected = site,
+                options = INJECTION_SITES,
+                optionLabel = { it },
+                onSelect = { viewModel.draft = draft.copy(site = it) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            suggestedSite?.takeIf { draft.editingId == null }?.let {
+                Text(
+                    "Least recently used: $it",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Button(
+                onClick = {
+                    viewModel.saveDraft(site)?.let { messages.show("${it.name} is running low") }
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (draft.editingId == null) "Log Injection" else "Save Changes")
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        DatePickerAlert(
+            initialMillis = draft.takenAtMillis,
+            onConfirm = {
+                viewModel.draft = draft.copy(takenAtMillis = withDate(draft.takenAtMillis, it))
+            },
+            onDismiss = { showDatePicker = false }
+        )
+    }
+    if (showTimePicker) {
+        TimePickerAlert(
+            initialHour = takenAt.get(Calendar.HOUR_OF_DAY),
+            initialMinute = takenAt.get(Calendar.MINUTE),
+            onConfirm = { hour, minute ->
+                viewModel.draft = draft.copy(
+                    takenAtMillis = withTime(draft.takenAtMillis, hour, minute)
+                )
+            },
+            onDismiss = { showTimePicker = false }
+        )
+    }
+}
+
+// ────────────────────────────────────────────────
+// Reminders
+// ────────────────────────────────────────────────
+
+@Composable
+private fun ReminderList(viewModel: TrackerViewModel) {
+    val messages = LocalMessages.current
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+
+    if (viewModel.reminders.isEmpty()) {
+        EmptyMessage("No reminders yet. Add one to fill in the calendar.")
+    } else {
+        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+            items(viewModel.reminders, key = { it.id }) { reminder ->
+                ListItem(
+                    headlineContent = {
+                        Text(reminder.label, fontWeight = FontWeight.SemiBold)
+                    },
+                    supportingContent = {
+                        Text(
+                            listOfNotNull(
+                                "${reminder.frequencyLabel} at ${formatTime(reminder.startMillis)}",
+                                "Starts ${formatDate(reminder.startMillis)}",
+                                reminder.doseAmount.takeIf { it.isNotBlank() }
+                                    ?.let { "$it ${reminder.doseUnit}" },
+                                reminder.cycleWeeks?.let { "${trimNumber(it)} wks" }
+                            ).joinToString("  •  ")
+                        )
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = reminder.enabled,
+                                onCheckedChange = { viewModel.setReminderEnabled(reminder, it) }
+                            )
+                            IconButton(onClick = {
+                                val undo = viewModel.deleteReminder(reminder)
+                                messages.offerUndo("Reminder deleted", undo)
+                            }) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete ${reminder.label} reminder",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AddButton(
+            label = "Add Reminder",
+            onClick = { sheetOpen = true },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
+    }
+
+    if (sheetOpen) ReminderSheet(viewModel, onClose = { sheetOpen = false })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val messages = LocalMessages.current
+
+    var label by rememberSaveable { mutableStateOf("") }
+    var frequency by remember { mutableStateOf(DEFAULT_FREQUENCY) }
+    var startDay by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var hour by rememberSaveable { mutableIntStateOf(9) }
+    var minute by rememberSaveable { mutableIntStateOf(0) }
+    var doseAmount by rememberSaveable { mutableStateOf("") }
+    var doseUnit by rememberSaveable { mutableStateOf(DOSE_UNITS[0]) }
+    var cycleWeeksInput by rememberSaveable { mutableStateOf("") }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) messages.show("Notifications are off, so reminders won't appear.")
+        onClose()
+    }
+
+    val canAdd = label.isNotBlank() &&
+        (doseAmount.isBlank() || fieldError(doseAmount) == null) &&
+        (cycleWeeksInput.isBlank() || fieldError(cycleWeeksInput) == null)
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Add Reminder", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = { Text("Compound") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OptionDropdown(
+                label = "Schedule",
+                selected = frequency,
+                options = FREQUENCY_OPTIONS,
+                optionLabel = { it.label },
+                onSelect = { frequency = it },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Starts ${formatDate(startDay)}")
+                }
+                OutlinedButton(
+                    onClick = { showTimePicker = true },
+                    modifier = Modifier.weight(0.7f)
+                ) {
+                    Text(String.format(Locale.US, "%02d:%02d", hour, minute))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DecimalField(
                     value = doseAmount,
                     onValueChange = { doseAmount = it },
-                    label = "Dose",
-                    modifier = Modifier.weight(1f)
+                    label = "Dose (optional)",
+                    modifier = Modifier.weight(1f),
+                    flagEmpty = false
                 )
                 OptionDropdown(
                     label = "Unit",
@@ -260,153 +698,25 @@ fun InjectionLogScreen(viewModel: TrackerViewModel = viewModel()) {
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (selectedVial != null) {
-                DecimalField(
-                    value = volumeInput,
-                    onValueChange = { volumeInput = it },
-                    label = "Volume Drawn (mL)",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (selectedVial.isPastDiscard(System.currentTimeMillis())) {
-                    WarningText("This vial is past the discard date you set.")
-                }
-            }
-            OptionDropdown(
-                label = "Site",
-                selected = site,
-                options = INJECTION_SITES,
-                optionLabel = { it },
-                onSelect = { chosenSite = it }
+            DecimalField(
+                value = cycleWeeksInput,
+                onValueChange = { cycleWeeksInput = it },
+                label = "Cycle Length (wks, optional)",
+                modifier = Modifier.fillMaxWidth(),
+                flagEmpty = false
             )
-            suggestedSite?.let {
-                Text(
-                    "Least recently used: $it",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             Button(
                 onClick = {
-                    viewModel.logInjection(
-                        compound = compound,
-                        doseAmount = doseAmount,
-                        doseUnit = doseUnit,
-                        site = site,
-                        vial = selectedVial,
-                        volumeMl = (parsePositive(volumeInput) as? DecimalInput.Valid)?.value
-                            ?.takeIf { selectedVial != null }
+                    viewModel.addReminder(
+                        label,
+                        frequency,
+                        startDay,
+                        hour,
+                        minute,
+                        doseAmount,
+                        doseUnit,
+                        (parsePositive(cycleWeeksInput) as? DecimalInput.Valid)?.value
                     )
-                    doseAmount = ""
-                    volumeInput = ""
-                    chosenSite = null
-                },
-                enabled = canLog,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Log Injection")
-            }
-        }
-
-        ReminderCard(viewModel)
-
-        TrackerCard("HISTORY") {
-            if (viewModel.entries.isEmpty()) {
-                Text(
-                    "No injections logged yet.",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            viewModel.entries.take(VISIBLE_LOG_ENTRIES).forEach { entry ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "${entry.compound}: ${entry.doseAmount} ${entry.doseUnit}",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            "${formatDateTime(entry.takenAtMillis)}  •  ${entry.site}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = {
-                        val undo = viewModel.deleteEntry(entry)
-                        scope.launch { snackbar.offerUndo("Entry deleted", undo) }
-                    }) {
-                        Text("Del", color = Color(0xFFEF4444), fontSize = 12.sp)
-                    }
-                }
-            }
-            if (viewModel.entries.size > VISIBLE_LOG_ENTRIES) {
-                Text(
-                    "Showing the latest $VISIBLE_LOG_ENTRIES of ${viewModel.entries.size}.",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────
-// Reminders
-// ────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReminderCard(viewModel: TrackerViewModel) {
-    val context = LocalContext.current
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-
-    var label by rememberSaveable { mutableStateOf("") }
-    var frequency by remember { mutableStateOf(DEFAULT_FREQUENCY) }
-    var showTimePicker by rememberSaveable { mutableStateOf(false) }
-    val timeState = rememberTimePickerState(initialHour = 9, initialMinute = 0)
-
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) {
-            scope.launch { snackbar.showSnackbar("Notifications are off, so reminders won't appear.") }
-        }
-    }
-
-    TrackerCard("REMINDERS") {
-        OutlinedTextField(
-            value = label,
-            onValueChange = { label = it },
-            label = { Text("Reminder Name") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OptionDropdown(
-            label = "Schedule",
-            selected = frequency,
-            options = FREQUENCY_OPTIONS,
-            optionLabel = { it.label },
-            onSelect = { frequency = it }
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedButton(
-                onClick = { showTimePicker = true },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(String.format(Locale.US, "%02d:%02d", timeState.hour, timeState.minute))
-            }
-            Button(
-                onClick = {
-                    viewModel.addReminder(label, frequency, timeState.hour, timeState.minute)
-                    label = ""
                     val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         ContextCompat.checkSelfPermission(
                             context,
@@ -414,50 +724,34 @@ private fun ReminderCard(viewModel: TrackerViewModel) {
                         ) != PackageManager.PERMISSION_GRANTED
                     if (needsPermission) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onClose()
                     }
                 },
-                enabled = label.isNotBlank(),
-                modifier = Modifier.weight(1f)
+                enabled = canAdd,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Add")
-            }
-        }
-
-        viewModel.reminders.forEach { reminder ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(reminder.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text(
-                        "${reminder.frequencyLabel} at ${formatTime(reminder.startMillis)}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = reminder.enabled,
-                    onCheckedChange = { viewModel.setReminderEnabled(reminder, it) }
-                )
-                TextButton(onClick = {
-                    val undo = viewModel.deleteReminder(reminder)
-                    scope.launch { snackbar.offerUndo("Reminder deleted", undo) }
-                }) {
-                    Text("Del", color = Color(0xFFEF4444), fontSize = 12.sp)
-                }
+                Text("Add Reminder")
             }
         }
     }
 
+    if (showDatePicker) {
+        DatePickerAlert(
+            initialMillis = startDay,
+            onConfirm = { startDay = it },
+            onDismiss = { showDatePicker = false }
+        )
+    }
     if (showTimePicker) {
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("OK") }
+        TimePickerAlert(
+            initialHour = hour,
+            initialMinute = minute,
+            onConfirm = { newHour, newMinute ->
+                hour = newHour
+                minute = newMinute
             },
-            text = { TimePicker(state = timeState) }
+            onDismiss = { showTimePicker = false }
         )
     }
 }
@@ -466,26 +760,67 @@ private fun ReminderCard(viewModel: TrackerViewModel) {
 // Vial Tracking Screen
 // ────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
+    val messages = LocalMessages.current
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (viewModel.vials.isEmpty()) {
+            EmptyMessage("No vials tracked yet.")
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                viewModel.vials.forEach { vial ->
+                    VialCard(
+                        vial = vial,
+                        forecast = viewModel.forecast(vial),
+                        onDraw = { ml -> viewModel.recordDraw(vial, ml) },
+                        onRemove = {
+                            val undo = viewModel.deleteVial(vial)
+                            messages.offerUndo("${vial.name} removed", undo)
+                        }
+                    )
+                }
+            }
+        }
+        AddButton(
+            label = "Add Vial",
+            onClick = { sheetOpen = true },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
+    }
+
+    if (sheetOpen) VialSheet(viewModel, onClose = { sheetOpen = false })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VialSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var totalMlInput by rememberSaveable { mutableStateOf("") }
     var discardDaysInput by rememberSaveable { mutableStateOf("") }
     var mixedAtMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        TrackerCard("ADD A VIAL") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Add Vial", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -501,13 +836,13 @@ fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
                     value = totalMlInput,
                     onValueChange = { totalMlInput = it },
                     label = "Volume (mL)",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    flagEmpty = false
                 )
                 OutlinedTextField(
                     value = discardDaysInput,
                     onValueChange = { input -> discardDaysInput = input.filter { it in '0'..'9' } },
                     label = { Text("Discard After (days)") },
-                    supportingText = { Text("Optional") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -523,10 +858,7 @@ fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
                 onClick = {
                     val totalMl = (parsePositive(totalMlInput) as DecimalInput.Valid).value
                     viewModel.addVial(name, totalMl, mixedAtMillis, discardDaysInput.toIntOrNull())
-                    name = ""
-                    totalMlInput = ""
-                    discardDaysInput = ""
-                    mixedAtMillis = System.currentTimeMillis()
+                    onClose()
                 },
                 enabled = name.isNotBlank() && fieldError(totalMlInput) == null,
                 modifier = Modifier.fillMaxWidth()
@@ -534,45 +866,28 @@ fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
                 Text("Add Vial")
             }
         }
-
-        viewModel.vials.forEach { vial ->
-            VialCard(
-                vial = vial,
-                onDraw = { ml -> viewModel.recordDraw(vial, ml) },
-                onRemove = {
-                    val undo = viewModel.deleteVial(vial)
-                    scope.launch { snackbar.offerUndo("${vial.name} removed", undo) }
-                }
-            )
-        }
     }
 
     if (showDatePicker) {
-        val dateState = rememberDatePickerState(
-            initialSelectedDateMillis = localDayToUtcMillis(mixedAtMillis)
+        DatePickerAlert(
+            initialMillis = mixedAtMillis,
+            onConfirm = { mixedAtMillis = it },
+            onDismiss = { showDatePicker = false }
         )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    dateState.selectedDateMillis?.let { mixedAtMillis = utcDayToLocalMillis(it) }
-                    showDatePicker = false
-                }) {
-                    Text("OK")
-                }
-            }
-        ) {
-            DatePicker(state = dateState)
-        }
     }
 }
 
 @Composable
-private fun VialCard(vial: VialRecord, onDraw: (Double) -> Unit, onRemove: () -> Unit) {
+private fun VialCard(
+    vial: VialRecord,
+    forecast: VialForecast?,
+    onDraw: (Double) -> Unit,
+    onRemove: () -> Unit
+) {
     var drawInput by rememberSaveable(vial.id) { mutableStateOf("") }
     val isPastDiscard = vial.isPastDiscard(System.currentTimeMillis())
 
-    TrackerCard(vial.name) {
+    SectionCard(vial.name) {
         LinearProgressIndicator(
             progress = { (vial.remainingMl / vial.totalMl).toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth()
@@ -582,6 +897,18 @@ private fun VialCard(vial: VialRecord, onDraw: (Double) -> Unit, onRemove: () ->
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp
         )
+        forecast?.let {
+            Text(
+                listOfNotNull(
+                    "About ${formatDoseCount(it.dosesLeft)} left",
+                    it.runOutMillis?.let { date -> "runs out around ${formatDate(date)}" }
+                ).joinToString(", "),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (it.isLow) WarningText("Running low")
+            if (it.discardComesFirst) WarningText("You'll reach the discard date before it runs out.")
+        }
         Text(
             "Mixed or opened ${formatDate(vial.mixedAtMillis)}",
             fontSize = 11.sp,
@@ -607,7 +934,8 @@ private fun VialCard(vial: VialRecord, onDraw: (Double) -> Unit, onRemove: () ->
                 value = drawInput,
                 onValueChange = { drawInput = it },
                 label = "Draw (mL)",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                flagEmpty = false
             )
             Button(
                 onClick = {
@@ -618,44 +946,13 @@ private fun VialCard(vial: VialRecord, onDraw: (Double) -> Unit, onRemove: () ->
             ) {
                 Text("Record")
             }
-            TextButton(onClick = onRemove) {
-                Text("Remove", color = Color(0xFFEF4444))
+            IconButton(onClick = onRemove) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Remove ${vial.name}",
+                    tint = MaterialTheme.colorScheme.error
+                )
             }
         }
     }
 }
-
-// ────────────────────────────────────────────────
-// Shared
-// ────────────────────────────────────────────────
-
-@Composable
-private fun TrackerCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                title,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            content()
-        }
-    }
-}
-
-private fun formatDate(millis: Long): String =
-    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
-
-private fun formatTime(millis: Long): String =
-    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))
-
-private fun formatDateTime(millis: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))

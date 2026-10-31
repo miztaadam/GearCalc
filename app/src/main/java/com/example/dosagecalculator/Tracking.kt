@@ -26,7 +26,8 @@ data class InjectionEntry(
     val doseUnit: String,
     val site: String,
     val vialId: String? = null,
-    val volumeMl: Double? = null
+    val volumeMl: Double? = null,
+    val reminderId: String? = null
 )
 
 data class VialRecord(
@@ -43,7 +44,23 @@ data class ReminderRecord(
     val label: String,
     val frequencyLabel: String,
     val startMillis: Long,
-    val enabled: Boolean
+    val enabled: Boolean,
+    val doseAmount: String = "",
+    val doseUnit: String = DOSE_UNITS[0],
+    val cycleWeeks: Double? = null
+)
+
+/** The injection being added or edited. It's held in the ViewModel so it survives rotation. */
+data class LogDraft(
+    val compound: String,
+    val doseAmount: String,
+    val doseUnit: String,
+    val volumeInput: String,
+    val takenAtMillis: Long,
+    val site: String?,
+    val vialId: String?,
+    val reminderId: String?,
+    val editingId: String? = null
 )
 
 val INJECTION_SITES = listOf(
@@ -107,6 +124,7 @@ internal fun InjectionEntry.toJson(): JSONObject = JSONObject()
     .apply {
         vialId?.let { put("vialId", it) }
         volumeMl?.let { put("volumeMl", it) }
+        reminderId?.let { put("reminderId", it) }
     }
 
 internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
@@ -117,7 +135,8 @@ internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
     doseUnit = obj.getString("doseUnit"),
     site = obj.optString("site", ""),
     vialId = if (obj.has("vialId")) obj.getString("vialId") else null,
-    volumeMl = if (obj.has("volumeMl")) obj.getDouble("volumeMl") else null
+    volumeMl = if (obj.has("volumeMl")) obj.getDouble("volumeMl") else null,
+    reminderId = if (obj.has("reminderId")) obj.getString("reminderId") else null
 )
 
 internal fun VialRecord.toJson(): JSONObject = JSONObject()
@@ -143,13 +162,19 @@ internal fun ReminderRecord.toJson(): JSONObject = JSONObject()
     .put("frequencyLabel", frequencyLabel)
     .put("startMillis", startMillis)
     .put("enabled", enabled)
+    .put("doseAmount", doseAmount)
+    .put("doseUnit", doseUnit)
+    .apply { cycleWeeks?.let { put("cycleWeeks", it) } }
 
 internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
     id = obj.getString("id"),
     label = obj.getString("label"),
     frequencyLabel = obj.getString("frequencyLabel"),
     startMillis = obj.getLong("startMillis"),
-    enabled = obj.optBoolean("enabled", true)
+    enabled = obj.optBoolean("enabled", true),
+    doseAmount = obj.optString("doseAmount", ""),
+    doseUnit = obj.optString("doseUnit", DOSE_UNITS[0]),
+    cycleWeeks = if (obj.has("cycleWeeks")) obj.getDouble("cycleWeeks") else null
 )
 
 internal fun <T> parseJsonList(json: String?, parse: (JSONObject) -> T): Loaded<T> {

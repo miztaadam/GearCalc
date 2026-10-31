@@ -247,7 +247,7 @@ class DoseCalculatorTest {
             set(2026, Calendar.MARCH, 28, 9, 0)
         }.timeInMillis
         val next = nextOccurrence(start, 7.0, start + 1000L * 60 * 60 * 25, london)
-        val reminder = Calendar.getInstance(london).apply { timeInMillis = next }
+        val reminder = Calendar.getInstance(london).apply { timeInMillis = next!! }
         assertEquals(30, reminder.get(Calendar.DAY_OF_MONTH))
         assertEquals(9, reminder.get(Calendar.HOUR_OF_DAY))
     }

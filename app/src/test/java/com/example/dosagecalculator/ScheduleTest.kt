@@ -1,0 +1,195 @@
+package com.example.dosagecalculator
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class ScheduleTest {
+    private val utc = TimeZone.getTimeZone("UTC")
+    private val daily = "Daily (ED)"
+    private val twiceWeekly = "Twice Weekly (2x/wk)"
+
+    private fun at(day: Int, hour: Int = 9): Long = Calendar.getInstance(utc).apply {
+        clear()
+        set(2026, Calendar.MARCH, day, hour, 0)
+    }.timeInMillis
+
+    private fun reminder(frequency: String = daily, cycleWeeks: Double? = null) =
+        ReminderRecord("r", "BPC-157", frequency, at(1), true, cycleWeeks = cycleWeeks)
+
+    private fun entry(takenAt: Long, compound: String = "BPC-157", reminderId: String? = null) =
+        InjectionEntry(takenAt.toString(), takenAt, compound, "250", "mcg", "", reminderId = reminderId)
+
+    private fun statuses(reminder: ReminderRecord, entries: List<InjectionEntry>, now: Long) =
+        scheduledDoses(reminder, entries, at(1, 0), at(6, 0), now, utc).map { it.status }
+
+    @Test
+    fun statusesFollowTheLogAndToday() {
+        val result = statuses(reminder(), listOf(entry(at(1)), entry(at(3))), now = at(4, 12))
+        assertEquals(
+            listOf(
+                DoseStatus.TAKEN,
+                DoseStatus.MISSED,
+                DoseStatus.TAKEN,
+                DoseStatus.DUE,
+                DoseStatus.UPCOMING
+            ),
+            result
+        )
+    }
+
+    @Test
+    fun earlyDoseOnTheSameDayCountsAsTaken() {
+        val result = statuses(reminder(), listOf(entry(at(1, 7))), now = at(1, 8))
+        assertEquals(DoseStatus.TAKEN, result.first())
+    }
+
+    @Test
+    fun lateDoseBeforeTheNextOneIsNotMissed() {
+        // Twice weekly doses fall on days 1 and 4, so day 3 still counts for the first.
+        val result = scheduledDoses(
+            reminder(twiceWeekly),
+            listOf(entry(at(3))),
+            at(1, 0),
+            at(2, 0),
+            now = at(5),
+            timeZone = utc
+        )
+        assertEquals(DoseStatus.TAKEN, result.single().status)
+    }
+
+    @Test
+    fun doseStaysDueUntilTheNextOneStarts() {
+        val result = scheduledDoses(reminder(twiceWeekly), emptyList(), at(1, 0), at(2, 0), at(3), utc)
+        assertEquals(DoseStatus.DUE, result.single().status)
+    }
+
+    @Test
+    fun linkedEntryMatchesEvenWithADifferentName() {
+        val linked = entry(at(1), compound = "A + B", reminderId = "r")
+        assertTrue(linked.matches(reminder()))
+        assertFalse(entry(at(1), compound = "Other").matches(reminder()))
+    }
+
+    @Test
+    fun scheduleStopsAtTheEndOfTheCycle() {
+        val oneWeek = reminder(cycleWeeks = 1.0)
+        assertEquals(7, oneWeek.totalDoses())
+        val doses = scheduledDoses(oneWeek, emptyList(), at(1, 0), at(30, 0), at(1), utc)
+        assertEquals(7, doses.size)
+    }
+
+    @Test
+    fun noRemindersFireAfterTheCycleEnds() {
+        assertNull(nextOccurrence(at(1), 7.0, at(20), utc, maxOccurrences = 7))
+        assertEquals(at(7), nextOccurrence(at(1), 7.0, at(6, 12), utc, maxOccurrences = 7))
+    }
+
+    @Test
+    fun cycleProgressCountsTakenAndMissed() {
+        val progress = cycleProgress(
+            reminder(cycleWeeks = 1.0),
+            listOf(entry(at(1)), entry(at(3))),
+            now = at(4, 12),
+            timeZone = utc
+        )
+        assertEquals(CycleProgress(taken = 2, missed = 1, total = 7), progress)
+        assertNull(cycleProgress(reminder(), emptyList(), at(4), utc))
+    }
+
+    @Test
+    fun monthGridStartsOnTheRightWeekday() {
+        // March 2026 starts on a Sunday.
+        val sundayFirst = monthWeeks(2026, Calendar.MARCH, Calendar.SUNDAY, utc)
+        assertEquals(1, sundayFirst[0][0])
+        val mondayFirst = monthWeeks(2026, Calendar.MARCH, Calendar.MONDAY, utc)
+        assertEquals(1, mondayFirst[0][6])
+        assertNull(mondayFirst[0][5])
+        assertTrue(mondayFirst.all { it.size == 7 })
+        assertEquals(31, mondayFirst.flatten().filterNotNull().size)
+    }
+
+    @Test
+    fun changingTheDateKeepsTheTime() {
+        assertEquals(at(5, 21), withDate(at(1, 21), at(5, 3), utc))
+        assertEquals(at(1, 21), withTime(at(1, 3), 21, 0, utc))
+    }
+
+    private val vial = VialRecord("v", "BPC-157", 2.0, 1.0, 0L)
+
+    private fun draw(ml: Double, takenAt: Long = at(1)) = InjectionEntry(
+        ml.toString(), takenAt, "BPC-157", "250", "mcg", "", vialId = "v", volumeMl = ml
+    )
+
+    @Test
+    fun noForecastBeforeTheFirstLoggedDraw() {
+        assertNull(forecastVial(vial, emptyList(), emptyList(), at(1), utc))
+    }
+
+    @Test
+    fun forecastWithoutAScheduleHasNoDate() {
+        val forecast = forecastVial(vial, emptyList(), listOf(draw(0.1)), at(1), utc)!!
+        assertEquals(10, forecast.dosesLeft)
+        assertNull(forecast.runOutMillis)
+        assertFalse(forecast.isLow)
+    }
+
+    @Test
+    fun forecastUsesTheSchedule() {
+        val forecast = forecastVial(vial, listOf(reminder()), listOf(draw(0.1)), at(1), utc)!!
+        assertEquals(at(11), forecast.runOutMillis)
+    }
+
+    @Test
+    fun lowStockWithinAWeekOrTwoDoses() {
+        val fewDoses = vial.copy(remainingMl = 0.2)
+        assertTrue(forecastVial(fewDoses, emptyList(), listOf(draw(0.1)), at(1), utc)!!.isLow)
+        val thisWeek = vial.copy(remainingMl = 0.6)
+        assertTrue(forecastVial(thisWeek, listOf(reminder()), listOf(draw(0.1)), at(1), utc)!!.isLow)
+    }
+
+    @Test
+    fun pausedRemindersDoNotDriveTheForecast() {
+        val paused = reminder().copy(enabled = false)
+        assertNull(reminderForVial(vial, listOf(paused), emptyList()))
+    }
+
+    @Test
+    fun discardDateBeforeRunOutIsFlagged() {
+        val discarding = vial.copy(discardAtMillis = at(5))
+        val forecast = forecastVial(discarding, listOf(reminder()), listOf(draw(0.1)), at(1), utc)
+        assertNotNull(forecast)
+        assertTrue(forecast!!.discardComesFirst)
+    }
+
+    @Test
+    fun newReminderAndEntryFieldsSurviveJson() {
+        val full = ReminderRecord("r", "Pin", daily, 5L, true, "250", "mcg", 12.0)
+        assertEquals(full, reminderFromJson(JSONObject(full.toJson().toString())))
+        val linked = InjectionEntry("1", 1L, "A", "1", "mg", "", reminderId = "r")
+        assertEquals(linked, injectionFromJson(JSONObject(linked.toJson().toString())))
+    }
+
+    @Test
+    fun remindersSavedBeforeThisVersionStillLoad() {
+        val legacy = JSONObject(
+            """{"id":"r","label":"Pin","frequencyLabel":"Daily (ED)","startMillis":5,"enabled":true}"""
+        )
+        val loaded = reminderFromJson(legacy)
+        assertEquals("", loaded.doseAmount)
+        assertNull(loaded.cycleWeeks)
+    }
+
+    @Test
+    fun trimmedNumbersDropOnlyTrailingZeros() {
+        assertEquals("150", trimNumber(150.0))
+        assertEquals("0.125", trimNumber(0.125))
+        assertEquals("1.5", trimNumber(1.5))
+    }
+}

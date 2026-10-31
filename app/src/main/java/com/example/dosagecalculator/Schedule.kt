@@ -1,0 +1,202 @@
+package com.example.dosagecalculator
+
+import java.util.Calendar
+import java.util.TimeZone
+import kotlin.math.ceil
+import kotlin.math.floor
+
+private const val LOW_STOCK_DOSES = 2
+private const val LOW_STOCK_DAYS = 7
+private const val FORECAST_DRAWS = 5
+
+enum class DoseStatus { TAKEN, DUE, MISSED, UPCOMING }
+
+data class ScheduledDose(
+    val reminderId: String,
+    val label: String,
+    val atMillis: Long,
+    val status: DoseStatus
+)
+
+data class CycleProgress(val taken: Int, val missed: Int, val total: Int)
+
+data class VialForecast(
+    val dosesLeft: Int,
+    val runOutMillis: Long?,
+    val isLow: Boolean,
+    val discardComesFirst: Boolean
+)
+
+// ────────────────────────────────────────────────
+// Dates
+// ────────────────────────────────────────────────
+
+fun startOfDay(millis: Long, timeZone: TimeZone = TimeZone.getDefault()): Long =
+    Calendar.getInstance(timeZone).apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+fun withTime(
+    dayMillis: Long,
+    hour: Int,
+    minute: Int,
+    timeZone: TimeZone = TimeZone.getDefault()
+): Long = Calendar.getInstance(timeZone).apply {
+    timeInMillis = dayMillis
+    set(Calendar.HOUR_OF_DAY, hour)
+    set(Calendar.MINUTE, minute)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/** Keeps the time of day from [timeMillis] while moving it onto the day of [dayMillis]. */
+fun withDate(
+    timeMillis: Long,
+    dayMillis: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): Long {
+    val time = Calendar.getInstance(timeZone).apply { timeInMillis = timeMillis }
+    return withTime(
+        dayMillis,
+        time.get(Calendar.HOUR_OF_DAY),
+        time.get(Calendar.MINUTE),
+        timeZone
+    )
+}
+
+/** One list per week of [month], with nulls for the days outside it. */
+fun monthWeeks(
+    year: Int,
+    month: Int,
+    firstDayOfWeek: Int,
+    timeZone: TimeZone = TimeZone.getDefault()
+): List<List<Int?>> {
+    val calendar = Calendar.getInstance(timeZone).apply {
+        clear()
+        set(year, month, 1)
+    }
+    val leadingBlanks = (calendar.get(Calendar.DAY_OF_WEEK) - firstDayOfWeek + 7) % 7
+    val days = List<Int?>(leadingBlanks) { null } +
+        (1..calendar.getActualMaximum(Calendar.DAY_OF_MONTH)).toList()
+    return days.chunked(7) { week -> week + List(7 - week.size) { null } }
+}
+
+// ────────────────────────────────────────────────
+// Scheduled doses
+// ────────────────────────────────────────────────
+
+fun ReminderRecord.frequency(): FrequencyOption? =
+    FREQUENCY_OPTIONS.find { it.label == frequencyLabel }
+
+/** Null when the schedule has no end date. */
+fun ReminderRecord.totalDoses(): Int? {
+    val weeks = cycleWeeks ?: return null
+    val pinsPerWeek = frequency()?.pinsPerWeek ?: return null
+    return floor(weeks * pinsPerWeek + EPSILON).toInt()
+}
+
+fun InjectionEntry.matches(reminder: ReminderRecord): Boolean =
+    reminderId == reminder.id || compound.equals(reminder.label, ignoreCase = true)
+
+/**
+ * A dose counts as taken if it was logged any time between its own day and the next scheduled
+ * day, so a late dose isn't reported as missed. Only once that window closes is it missed.
+ */
+fun scheduledDoses(
+    reminder: ReminderRecord,
+    entries: List<InjectionEntry>,
+    rangeStart: Long,
+    rangeEnd: Long,
+    now: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): List<ScheduledDose> {
+    val pinsPerWeek = reminder.frequency()?.pinsPerWeek ?: return emptyList()
+    val limit = reminder.totalDoses()
+    val takenTimes = entries.filter { it.matches(reminder) }.map { it.takenAtMillis }
+    val doses = mutableListOf<ScheduledDose>()
+    var index = 0
+    while (limit == null || index < limit) {
+        val atMillis = occurrenceAt(reminder.startMillis, pinsPerWeek, index, timeZone)
+        if (atMillis >= rangeEnd) break
+        if (atMillis >= rangeStart) {
+            val windowStart = startOfDay(atMillis, timeZone)
+            val nextAt = occurrenceAt(reminder.startMillis, pinsPerWeek, index + 1, timeZone)
+            val windowEnd = startOfDay(nextAt, timeZone)
+            val status = when {
+                takenTimes.any { it in windowStart until windowEnd } -> DoseStatus.TAKEN
+                now >= windowEnd -> DoseStatus.MISSED
+                now >= windowStart -> DoseStatus.DUE
+                else -> DoseStatus.UPCOMING
+            }
+            doses += ScheduledDose(reminder.id, reminder.label, atMillis, status)
+        }
+        index++
+    }
+    return doses
+}
+
+/** Null when the schedule has no end date, because there's nothing to measure against. */
+fun cycleProgress(
+    reminder: ReminderRecord,
+    entries: List<InjectionEntry>,
+    now: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): CycleProgress? {
+    val total = reminder.totalDoses() ?: return null
+    val doses = scheduledDoses(reminder, entries, Long.MIN_VALUE, Long.MAX_VALUE, now, timeZone)
+    return CycleProgress(
+        taken = doses.count { it.status == DoseStatus.TAKEN },
+        missed = doses.count { it.status == DoseStatus.MISSED },
+        total = total
+    )
+}
+
+// ────────────────────────────────────────────────
+// Vial forecast
+// ────────────────────────────────────────────────
+
+fun reminderForVial(
+    vial: VialRecord,
+    reminders: List<ReminderRecord>,
+    entries: List<InjectionEntry>
+): ReminderRecord? {
+    val active = reminders.filter { it.enabled }
+    return active.find { it.label.equals(vial.name, ignoreCase = true) }
+        ?: entries.firstOrNull { it.vialId == vial.id && it.reminderId != null }
+            ?.let { entry -> active.find { it.id == entry.reminderId } }
+}
+
+/**
+ * Doses left comes from the average of recent logged draws. A run-out date also needs a schedule,
+ * so it's null for a vial with no active reminder, and the whole forecast is null before the
+ * first logged draw.
+ */
+fun forecastVial(
+    vial: VialRecord,
+    reminders: List<ReminderRecord>,
+    entries: List<InjectionEntry>,
+    now: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): VialForecast? {
+    val recentDraws = entries
+        .filter { it.vialId == vial.id }
+        .mapNotNull { it.volumeMl }
+        .take(FORECAST_DRAWS)
+    if (recentDraws.isEmpty()) return null
+
+    val dosesLeft = floor(vial.remainingMl / recentDraws.average() + EPSILON).toInt()
+    val pinsPerWeek = reminderForVial(vial, reminders, entries)?.frequency()?.pinsPerWeek
+    val daysLeft = pinsPerWeek?.let { ceil(dosesLeft * 7.0 / it).toInt() }
+    val runOutMillis = daysLeft?.let { addDays(now, it, timeZone) }
+    return VialForecast(
+        dosesLeft = dosesLeft,
+        runOutMillis = runOutMillis,
+        isLow = dosesLeft <= LOW_STOCK_DOSES || (daysLeft != null && daysLeft <= LOW_STOCK_DAYS),
+        discardComesFirst = runOutMillis != null && vial.discardAtMillis != null &&
+            vial.discardAtMillis < runOutMillis
+    )
+}

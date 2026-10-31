@@ -19,19 +19,30 @@ import androidx.core.net.toUri
 private const val ACTION_REMINDER = "com.example.dosagecalculator.action.INJECTION_REMINDER"
 private const val CHANNEL_ID = "injection_reminders"
 
+const val ACTION_OPEN_LOG = "com.example.dosagecalculator.action.OPEN_LOG"
+const val ACTION_LOG_DOSE = "com.example.dosagecalculator.action.LOG_DOSE"
+const val EXTRA_REMINDER_ID = "reminder_id"
+
+fun reminderNotificationId(reminderId: String): Int = reminderId.hashCode()
+
 object ReminderScheduler {
     /** Inexact on purpose: exact alarms need extra permissions, and a few minutes' slack is fine here. */
     fun schedule(context: Context, reminder: ReminderRecord) {
-        val frequency = FREQUENCY_OPTIONS.find { it.label == reminder.frequencyLabel }
-        if (!reminder.enabled || frequency == null) {
+        val frequency = reminder.frequency()
+        val nextAt = if (reminder.enabled && frequency != null) {
+            nextOccurrence(
+                reminder.startMillis,
+                frequency.pinsPerWeek,
+                System.currentTimeMillis(),
+                maxOccurrences = reminder.totalDoses()
+            )
+        } else {
+            null
+        }
+        if (nextAt == null) {
             cancel(context, reminder.id)
             return
         }
-        val nextAt = nextOccurrence(
-            reminder.startMillis,
-            frequency.pinsPerWeek,
-            System.currentTimeMillis()
-        )
         context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             nextAt,
@@ -95,20 +106,59 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
         ReminderScheduler.ensureChannel(context)
-        val openApp = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val text = listOfNotNull(
+            if (reminder.doseAmount.isBlank()) {
+                reminder.label
+            } else {
+                "${reminder.label}: ${reminder.doseAmount} ${reminder.doseUnit}"
+            },
+            lowStockNote(context, reminder)
+        ).joinToString("\n")
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Injection reminder")
-            .setContentText(reminder.label)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(openApp)
+            .setContentIntent(openAppIntent(context, ACTION_OPEN_LOG, reminder.id, requestCode = 0))
+            .addAction(
+                0,
+                "Log Now",
+                openAppIntent(context, ACTION_LOG_DOSE, reminder.id, requestCode = 1)
+            )
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(reminder.id.hashCode(), notification)
+        NotificationManagerCompat.from(context)
+            .notify(reminderNotificationId(reminder.id), notification)
+    }
+
+    private fun lowStockNote(context: Context, reminder: ReminderRecord): String? {
+        val reminders = TrackingStore.loadReminders(context).items
+        val entries = TrackingStore.loadLog(context).items
+        val now = System.currentTimeMillis()
+        val lowVial = TrackingStore.loadVials(context).items.find { vial ->
+            reminderForVial(vial, reminders, entries)?.id == reminder.id &&
+                forecastVial(vial, reminders, entries, now)?.isLow == true
+        } ?: return null
+        return "${lowVial.name} is running low"
+    }
+
+    private fun openAppIntent(
+        context: Context,
+        action: String,
+        reminderId: String,
+        requestCode: Int
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(action)
+            .setData("dosage://open/$reminderId".toUri())
+            .putExtra(EXTRA_REMINDER_ID, reminderId)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 }

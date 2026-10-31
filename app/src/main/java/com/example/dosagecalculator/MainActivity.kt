@@ -2,53 +2,31 @@ package com.example.dosagecalculator
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.util.Log
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.*
+import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dosagecalculator.ui.theme.DosagecalculatorTheme
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.util.Locale
+import android.graphics.Color as AndroidColor
 
 // ────────────────────────────────────────────────
 // Models
@@ -451,1176 +429,132 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
 // Main Activity
 // ────────────────────────────────────────────────
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private var openLogRequest by mutableStateOf<OpenLogRequest?>(null)
+    private var isLocked by mutableStateOf(false)
+    private var lockEnabled by mutableStateOf(false)
+    private var enablingLock = false
+    private lateinit var biometricPrompt: BiometricPrompt
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        biometricPrompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onAuthenticated()
+                }
+            }
+        )
+        lockEnabled = StorageHelper.loadAppLock(this)
+        updateSecureFlag()
+        if (savedInstanceState == null) handleIntent(intent)
+
         setContent {
             val context = applicationContext
             var isDarkMode by remember { mutableStateOf(StorageHelper.loadDarkMode(context)) }
+
+            DisposableEffect(isDarkMode) {
+                val barStyle = if (isDarkMode) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                onDispose {}
+            }
 
             DosagecalculatorTheme(darkTheme = isDarkMode, dynamicColor = false) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainAppScreen(isDarkMode) { newMode ->
-                        isDarkMode = newMode
-                        StorageHelper.saveDarkMode(context, newMode)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────
-// Bounce click modifier
-// ────────────────────────────────────────────────
-
-@Composable
-fun rememberBounceClickModifier(): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "bounceScale"
-    )
-    return Modifier.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
-
-// ────────────────────────────────────────────────
-// Shared components
-// ────────────────────────────────────────────────
-
-val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> {
-    error("No SnackbarHostState provided")
-}
-
-suspend fun SnackbarHostState.offerUndo(message: String, undo: () -> Unit) {
-    val result = showSnackbar(
-        message = message,
-        actionLabel = "Undo",
-        duration = SnackbarDuration.Long
-    )
-    if (result == SnackbarResult.ActionPerformed) undo()
-}
-
-@Composable
-fun WarningText(message: String) {
-    Text(
-        message,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.error
-    )
-}
-
-@Composable
-private fun InvalidResults(problems: List<String>) {
-    Text("Can't calculate yet", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-    problems.forEach {
-        Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-    }
-}
-
-/** Number entry that flags bad input in place, so the result is never a misleading zero. */
-@Composable
-fun DecimalField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    val error = fieldError(value)
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onValueChange(sanitizeDecimalInput(it)) },
-        label = { Text(label) },
-        isError = error != null,
-        supportingText = error?.let { message -> { Text(message) } },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true,
-        modifier = modifier
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun <T> OptionDropdown(
-    label: String,
-    selected: T,
-    options: List<T>,
-    optionLabel: (T) -> String,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
-        modifier = modifier
-    ) {
-        OutlinedTextField(
-            value = optionLabel(selected),
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-            },
-            modifier = Modifier
-                .menuAnchor()
-                .fillMaxWidth()
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
-                    onClick = {
-                        onSelect(option)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-data class PresetRow(val name: String, val detail: String)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PresetCard(
-    title: String,
-    nameLabel: String,
-    loadLabel: String,
-    presets: List<PresetRow>,
-    unreadable: Int,
-    nameInput: String,
-    onNameChange: (String) -> Unit,
-    onSave: () -> Boolean,
-    onLoad: (String) -> Unit,
-    onDelete: (String) -> (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-    var dropdownExpanded by remember { mutableStateOf(false) }
-    var confirmOverwrite by remember { mutableStateOf(false) }
-
-    fun save() {
-        if (!onSave()) {
-            scope.launch { snackbar.showSnackbar("Couldn't save that preset.") }
-        }
-    }
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                title,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = onNameChange,
-                    label = { Text(nameLabel) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        val name = nameInput.trim()
-                        when {
-                            name.isBlank() -> Unit
-                            presets.any { it.name.equals(name, ignoreCase = true) } ->
-                                confirmOverwrite = true
-                            else -> save()
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) {
-                    Text("Save")
-                }
-            }
-
-            if (unreadable > 0) {
-                WarningText("$unreadable saved preset(s) couldn't be read and were skipped.")
-            }
-
-            if (presets.isNotEmpty()) {
-                ExposedDropdownMenuBox(
-                    expanded = dropdownExpanded,
-                    onExpandedChange = { dropdownExpanded = !dropdownExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = loadLabel,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded)
-                        },
-                        modifier = Modifier
-                            .menuAnchor()
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false }
-                    ) {
-                        presets.forEach { preset ->
-                            DropdownMenuItem(
-                                text = { Text("${preset.name} (${preset.detail})") },
-                                onClick = {
-                                    onLoad(preset.name)
-                                    dropdownExpanded = false
-                                },
-                                trailingIcon = {
-                                    TextButton(
-                                        onClick = {
-                                            onDelete(preset.name)?.let { undo ->
-                                                scope.launch {
-                                                    snackbar.offerUndo("${preset.name} deleted", undo)
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Text("Del", color = Color(0xFFEF4444), fontSize = 12.sp)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (confirmOverwrite) {
-        AlertDialog(
-            onDismissRequest = { confirmOverwrite = false },
-            title = { Text("Replace preset?") },
-            text = { Text("A preset called \"${nameInput.trim()}\" already exists.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmOverwrite = false
-                    save()
-                }) {
-                    Text("Replace")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmOverwrite = false }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-// ────────────────────────────────────────────────
-// Main Screen with Tabs
-// ────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MainAppScreen(isDarkMode: Boolean, onThemeToggle: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    val stackViewModel: StackViewModel = viewModel()
-    val peptideViewModel: PeptideViewModel = viewModel()
-    val blendViewModel: BlendViewModel = viewModel()
-    val trackerViewModel: TrackerViewModel = viewModel()
-
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var menuExpanded by remember { mutableStateOf(false) }
-    var pendingRestore by remember { mutableStateOf<Map<String, String>?>(null) }
-    val tabs = listOf("Oil Stack", "Peptides", "Blend Vial", "Log", "Vials")
-
-    fun reloadAll() {
-        stackViewModel.reload()
-        peptideViewModel.reload()
-        blendViewModel.reload()
-        trackerViewModel.reload()
-    }
-
-    val exportBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val saved = BackupManager.exportTo(context, uri)
-                snackbar.showSnackbar(if (saved) "Backup saved" else "Couldn't save the backup.")
-            }
-        }
-    }
-
-    val importBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                when (val read = BackupManager.readFrom(context, uri)) {
-                    is BackupRead.Valid -> pendingRestore = read.values
-                    is BackupRead.Failed -> snackbar.showSnackbar(read.message)
-                }
-            }
-        }
-    }
-
-    CompositionLocalProvider(LocalSnackbar provides snackbar) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            "Dosage & Cycle Manager",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    actions = {
-                        IconButton(onClick = { onThemeToggle(!isDarkMode) }) {
-                            Icon(
-                                imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = "Toggle Theme"
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More Options")
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Export Backup") },
-                                    onClick = {
-                                        menuExpanded = false
-                                        exportBackup.launch("dosage-backup.json")
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Import Backup") },
-                                    onClick = {
-                                        menuExpanded = false
-                                        importBackup.launch(arrayOf("application/json"))
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-            containerColor = MaterialTheme.colorScheme.background
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding()
-            ) {
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    edgePadding = 12.dp
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .padding(horizontal = 12.dp),
-                            text = {
-                                Text(
-                                    text = title,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        )
-                    }
-                }
-
-                Crossfade(
-                    targetState = selectedTab,
-                    label = "TabTransition",
-                    modifier = Modifier.fillMaxSize()
-                ) { tab ->
-                    when (tab) {
-                        0 -> MultiCompoundStackScreen(stackViewModel)
-                        1 -> PeptideReconstitutionScreen(peptideViewModel)
-                        2 -> MultiPeptideBlendScreen(blendViewModel)
-                        3 -> InjectionLogScreen(trackerViewModel)
-                        4 -> VialTrackingScreen(trackerViewModel)
-                    }
-                }
-            }
-        }
-    }
-
-    pendingRestore?.let { values ->
-        AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            title = { Text("Replace all data?") },
-            text = {
-                Text("This replaces your presets, log, vials and reminders with the backup.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val previous = BackupManager.currentValues(context)
-                    BackupManager.replaceAll(context, values)
-                    reloadAll()
-                    pendingRestore = null
-                    scope.launch {
-                        snackbar.offerUndo("Backup restored") {
-                            BackupManager.replaceAll(context, previous)
-                            reloadAll()
-                        }
-                    }
-                }) {
-                    Text("Replace")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-// ────────────────────────────────────────────────
-// Oil Stack Screen
-// ────────────────────────────────────────────────
-
-@Composable
-fun MultiCompoundStackScreen(viewModel: StackViewModel = viewModel()) {
-    val concPresets = listOf("50", "100", "150", "200", "250", "300", "400", "500")
-    val bounceModifier = rememberBounceClickModifier()
-    val syringe = viewModel.selectedSyringe
-    val result = viewModel.result
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Preset Card
-        PresetCard(
-            title = "📁 Save & Load Stack Presets",
-            nameLabel = "Preset Name (e.g. Winter Bulk)",
-            loadLabel = "Load / Manage Saved Stacks...",
-            presets = viewModel.savedPresets.map {
-                PresetRow(it.cycleName, "${it.compounds.size} compounds")
-            },
-            unreadable = viewModel.unreadablePresets,
-            nameInput = viewModel.presetNameInput,
-            onNameChange = { viewModel.presetNameInput = it },
-            onSave = viewModel::savePreset,
-            onLoad = viewModel::loadPreset,
-            onDelete = viewModel::deletePreset,
-            modifier = bounceModifier
-        )
-
-        // Syringe
-        OptionDropdown(
-            label = "Syringe Size",
-            selected = syringe,
-            options = viewModel.syringeOptions,
-            optionLabel = { it.label },
-            onSelect = {
-                viewModel.selectedSyringe = it
-                viewModel.saveSettings()
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Frequency + Length
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OptionDropdown(
-                label = "Schedule",
-                selected = viewModel.selectedFrequency,
-                options = viewModel.frequencies,
-                optionLabel = { it.label },
-                onSelect = {
-                    viewModel.selectedFrequency = it
-                    viewModel.saveSettings()
-                },
-                modifier = Modifier.weight(1.5f)
-            )
-            DecimalField(
-                value = viewModel.cycleWeeksInput,
-                onValueChange = {
-                    viewModel.cycleWeeksInput = it
-                    viewModel.saveSettings()
-                },
-                label = "Length (wks)",
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        if (result is CalcResult.Ok) {
-            Text(
-                "Total Scheduled Pins: ${result.value.totalPins} injections",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        // Compounds
-        viewModel.compounds.forEachIndexed { index, item ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(item.color)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedTextField(
-                                value = item.name,
-                                onValueChange = {
-                                    item.name = it
-                                    viewModel.saveActive()
-                                },
-                                label = { Text("Name") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (viewModel.compounds.size > 1) {
-                            TextButton(onClick = { viewModel.removeCompound(index) }) {
-                                Text("Remove", color = Color(0xFFEF4444))
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        concPresets.forEach { preset ->
-                            FilterChip(
-                                selected = item.concInput == preset,
-                                onClick = {
-                                    item.concInput = preset
-                                    viewModel.saveActive()
-                                },
-                                label = { Text("$preset mg") }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DecimalField(
-                            value = item.concInput,
-                            onValueChange = {
-                                item.concInput = it
-                                viewModel.saveActive()
+                    if (isLocked) {
+                        LockScreen(onUnlock = ::promptForAuthentication)
+                    } else {
+                        MainAppScreen(
+                            isDarkMode = isDarkMode,
+                            onThemeToggle = { newMode ->
+                                isDarkMode = newMode
+                                StorageHelper.saveDarkMode(context, newMode)
                             },
-                            label = "Conc (mg/mL)",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DecimalField(
-                            value = item.weeklyDoseInput,
-                            onValueChange = {
-                                item.weeklyDoseInput = it
-                                viewModel.saveActive()
-                            },
-                            label = "Weekly (mg)",
-                            modifier = Modifier.weight(1f)
-                        )
-                        DecimalField(
-                            value = item.vialMlInput,
-                            onValueChange = {
-                                item.vialMlInput = it
-                                viewModel.saveActive()
-                            },
-                            label = "Vial (mL)",
-                            modifier = Modifier.weight(0.9f)
+                            lockEnabled = lockEnabled,
+                            onLockToggle = ::toggleLock,
+                            openLogRequest = openLogRequest,
+                            onOpenLogHandled = { openLogRequest = null }
                         )
                     }
                 }
             }
         }
+    }
 
-        OutlinedButton(
-            onClick = { viewModel.addCompound() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("+ Add Compound")
+    override fun onStart() {
+        super.onStart()
+        isLocked = AppLock.needsUnlock(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppLock.markStopped()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val action = intent?.action
+        if (action != ACTION_OPEN_LOG && action != ACTION_LOG_DOSE) return
+        val reminderId = intent.getStringExtra(EXTRA_REMINDER_ID)
+        reminderId?.let {
+            NotificationManagerCompat.from(this).cancel(reminderNotificationId(it))
         }
+        openLogRequest = OpenLogRequest(reminderId.takeIf { action == ACTION_LOG_DOSE })
+    }
 
-        // Cumulative Draw Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    "CUMULATIVE DRAW & SCHEDULE",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                when (result) {
-                    is CalcResult.Invalid -> InvalidResults(result.problems)
-                    is CalcResult.Ok -> {
-                        result.value.lines.forEachIndexed { idx, line ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "${idx + 1}. ${line.name}",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                    Text(
-                                        String.format(
-                                            Locale.US,
-                                            "+%.3f mL  •  ~%.1f wks  •  %d vial(s) for cycle",
-                                            line.drawMl,
-                                            line.weeksOfSupply,
-                                            line.vialsForCycle
-                                        ),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        String.format(
-                                            Locale.US,
-                                            "Target %.1f mg, at nearest mark %.1f mg",
-                                            line.pinMg,
-                                            line.markDeliveredMg
-                                        ),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        horizontalAlignment = Alignment.End
-                                    ) {
-                                        Text(
-                                            "PULL TO",
-                                            fontSize = 9.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            formatVolume(line.reading.exactMl, syringe),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            "Nearest mark ${formatMark(line.reading.markMl, syringe)}",
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        readingWarnings(result.value.total, syringe).forEach { WarningText(it) }
-                    }
-                }
-            }
+    private fun toggleLock() {
+        if (lockEnabled) {
+            saveLockSetting(false)
+        } else {
+            enablingLock = true
+            promptForAuthentication()
         }
     }
-}
 
-// ────────────────────────────────────────────────
-// Peptide Reconstitution Screen
-// ────────────────────────────────────────────────
-
-@Composable
-fun PeptideReconstitutionScreen(viewModel: PeptideViewModel = viewModel()) {
-    val syringe = viewModel.selectedSyringe
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text("Peptide Reconstitution", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-
-        PresetCard(
-            title = "📁 Save & Load Peptide Presets",
-            nameLabel = "Preset Name",
-            loadLabel = "Load Saved Peptide...",
-            presets = viewModel.savedPresets.map {
-                PresetRow(it.presetName, "${it.dose} mcg")
-            },
-            unreadable = viewModel.unreadablePresets,
-            nameInput = viewModel.presetNameInput,
-            onNameChange = { viewModel.presetNameInput = it },
-            onSave = viewModel::savePreset,
-            onLoad = viewModel::loadPreset,
-            onDelete = viewModel::deletePreset
-        )
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = viewModel.peptideName,
-                    onValueChange = {
-                        viewModel.peptideName = it
-                        viewModel.saveActive()
-                    },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DecimalField(
-                    value = viewModel.vialMgInput,
-                    onValueChange = {
-                        viewModel.vialMgInput = it
-                        viewModel.saveActive()
-                    },
-                    label = "Vial (mg)",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DecimalField(
-                    value = viewModel.bacWaterMlInput,
-                    onValueChange = {
-                        viewModel.bacWaterMlInput = it
-                        viewModel.saveActive()
-                    },
-                    label = "BAC Water (mL)",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DecimalField(
-                    value = viewModel.desiredDoseMcgInput,
-                    onValueChange = {
-                        viewModel.desiredDoseMcgInput = it
-                        viewModel.saveActive()
-                    },
-                    label = "Dose (mcg)",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OptionDropdown(
-                    label = "Syringe Size",
-                    selected = syringe,
-                    options = SYRINGE_OPTIONS,
-                    optionLabel = { it.label },
-                    onSelect = {
-                        viewModel.selectedSyringe = it
-                        viewModel.saveActive()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    "RECONSTITUTION OUTPUT",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                when (val result = viewModel.result) {
-                    is CalcResult.Invalid -> InvalidResults(result.problems)
-                    is CalcResult.Ok -> {
-                        val output = result.value
-                        Text(
-                            "Pull Syringe To: ${formatVolume(output.drawMl, syringe)}",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            String.format(
-                                Locale.US,
-                                "Nearest mark %s gives %.0f mcg",
-                                formatMark(output.reading.markMl, syringe),
-                                output.markDoseMcg
-                            ),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            String.format(
-                                Locale.US,
-                                "%.0f mcg/mL  •  %s in vial",
-                                output.concMcgPerMl,
-                                formatDoseCount(output.dosesInVial)
-                            ),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        readingWarnings(output.reading, syringe).forEach { WarningText(it) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ────────────────────────────────────────────────
-// Multi-Peptide Blend Screen (IMPROVED)
-// ────────────────────────────────────────────────
-
-@Composable
-fun MultiPeptideBlendScreen(viewModel: BlendViewModel = viewModel()) {
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-    val blendPeptides = viewModel.blendPeptides
-    val syringe = viewModel.selectedSyringe
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text(
-            "Multi-Peptide Blend Vial Calculator",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        // Preset Card
-        PresetCard(
-            title = "📁 Save & Load Blend Presets",
-            nameLabel = "Blend Preset Name",
-            loadLabel = "Load Saved Blend...",
-            presets = viewModel.savedPresets.map {
-                PresetRow(it.presetName, "${it.peptides.size} peptides")
-            },
-            unreadable = viewModel.unreadablePresets,
-            nameInput = viewModel.presetNameInput,
-            onNameChange = { viewModel.presetNameInput = it },
-            onSave = viewModel::savePreset,
-            onLoad = viewModel::loadPreset,
-            onDelete = viewModel::deletePreset
-        )
-
-        // Peptide list
-        blendPeptides.forEachIndexed { idx, p ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .padding(14.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(p.color)
-                    )
-                    OutlinedTextField(
-                        value = p.name,
-                        onValueChange = {
-                            p.name = it
-                            viewModel.saveActive()
-                        },
-                        label = { Text("Name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.5f)
-                    )
-                    DecimalField(
-                        value = p.mgInput,
-                        onValueChange = {
-                            p.mgInput = it
-                            viewModel.saveActive()
-                        },
-                        label = "mg",
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (blendPeptides.size > 1) {
-                        TextButton(onClick = {
-                            if (viewModel.removePeptide(idx)) {
-                                val basis = blendPeptides.firstOrNull()?.name.orEmpty()
-                                scope.launch { snackbar.showSnackbar("Dose is now based on $basis") }
-                            }
-                        }) {
-                            Text("X", color = Color(0xFFEF4444))
-                        }
-                    }
-                }
-            }
-        }
-
-        OutlinedButton(
-            onClick = { viewModel.addPeptide() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("+ Add Peptide to Blend")
-        }
-
-        // BAC water
-        DecimalField(
-            value = viewModel.bacWaterMlInput,
-            onValueChange = {
-                viewModel.bacWaterMlInput = it
-                viewModel.saveActive()
-            },
-            label = "BAC Water (mL)",
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Primary peptide + Target dose
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OptionDropdown(
-                label = "Dose based on",
-                selected = viewModel.primaryIndex,
-                options = blendPeptides.indices.toList(),
-                optionLabel = { blendPeptides.getOrNull(it)?.name ?: "Select" },
-                onSelect = {
-                    viewModel.primaryIndex = it
-                    viewModel.saveActive()
-                },
-                modifier = Modifier.weight(1.2f)
-            )
-            DecimalField(
-                value = viewModel.targetDoseInput,
-                onValueChange = {
-                    viewModel.targetDoseInput = it
-                    viewModel.saveActive()
-                },
-                label = "Target Dose (mcg)",
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Syringe
-        OptionDropdown(
-            label = "Syringe Size",
-            selected = syringe,
-            options = SYRINGE_OPTIONS,
-            optionLabel = { it.label },
-            onSelect = {
-                viewModel.selectedSyringe = it
-                viewModel.saveActive()
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Frequency
-        OptionDropdown(
-            label = "Injection Frequency",
-            selected = viewModel.selectedFrequency,
-            options = FREQUENCY_OPTIONS,
-            optionLabel = { it.label },
-            onSelect = {
-                viewModel.selectedFrequency = it
-                viewModel.saveActive()
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Results Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    "BLEND DRAW & LONGEVITY",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                when (val result = viewModel.result) {
-                    is CalcResult.Invalid -> InvalidResults(result.problems)
-                    is CalcResult.Ok -> BlendResults(result.value, syringe, blendPeptides)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlendResults(
-    output: BlendResult,
-    syringe: SyringeOption,
-    peptides: List<BlendPeptideState>
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text("Pull Syringe To:", fontWeight = FontWeight.SemiBold)
-        Text(
-            formatVolume(output.drawMl, syringe),
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp
+    private fun promptForAuthentication() {
+        biometricPrompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock Dosage & Cycle Manager")
+                .setAllowedAuthenticators(AppLock.ALLOWED_AUTHENTICATORS)
+                .build()
         )
     }
 
-    Text(
-        "Nearest mark ${formatMark(output.reading.markMl, syringe)}",
-        fontSize = 13.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-
-    readingWarnings(output.reading, syringe).forEach { WarningText(it) }
-
-    HorizontalDivider()
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("Doses in vial:")
-        Text(formatDoseCount(output.dosesInVial), fontWeight = FontWeight.Bold)
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("Vial lasts:")
-        Text(
-            String.format(Locale.US, "%.1f weeks", output.weeksOfSupply),
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
+    private fun onAuthenticated() {
+        if (enablingLock) {
+            enablingLock = false
+            saveLockSetting(true)
+        }
+        AppLock.markUnlocked()
+        isLocked = false
     }
 
-    HorizontalDivider()
+    private fun saveLockSetting(enabled: Boolean) {
+        lockEnabled = enabled
+        StorageHelper.saveAppLock(this, enabled)
+        updateSecureFlag()
+    }
 
-    Text(
-        "Concentrations & Delivered Amounts",
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-
-    output.lines.forEachIndexed { idx, line ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "• ${line.name}",
-                    color = peptides.getOrNull(idx)?.color ?: Color.Unspecified,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    String.format(Locale.US, "%.0f mcg/mL", line.concMcgPerMl),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    String.format(Locale.US, "%.1f mcg", line.deliveredMcg),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-                Text(
-                    String.format(Locale.US, "%.1f mcg at mark", line.markDeliveredMcg),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+    /** Keeps the locked app's contents out of the recent apps screen. */
+    private fun updateSecureFlag() {
+        if (lockEnabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }
@@ -1640,6 +574,7 @@ object StorageHelper {
     private const val KEY_SAVED_BLENDS = "saved_blend_presets_v2"
     private const val KEY_SAVED_PEPTIDES = "saved_peptide_presets"
     private const val KEY_DARK_MODE = "is_dark_mode"
+    private const val KEY_APP_LOCK = "app_lock_enabled"
 
     val backupKeys = listOf(
         KEY_ACTIVE_STACK,
@@ -1672,6 +607,13 @@ object StorageHelper {
 
     fun loadDarkMode(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DARK_MODE, true)
+
+    fun saveAppLock(context: Context, enabled: Boolean) {
+        prefs(context).edit { putBoolean(KEY_APP_LOCK, enabled) }
+    }
+
+    fun loadAppLock(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_APP_LOCK, false)
 
     // Active stack
 

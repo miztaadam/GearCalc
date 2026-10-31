@@ -14,11 +14,15 @@ val PrimaryContainer = Color(0xFF004F58)
 val TextPrimary = Color(0xFFEDEDF0)          // Crisp off-white for main text
 val TextSecondary = Color(0xFF9898A0)        // Muted grey for labels/subtitles
 
-// Baseline fallbacks
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+val OnPrimaryContainerDark = Color(0xFFB3F4FF)
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+// Light Theme Palette (the same teal, darkened to stay readable on white)
+val LightPrimary = Color(0xFF00626E)
+val LightOnPrimary = Color(0xFFFFFFFF)
+val LightPrimaryContainer = Color(0xFFB3ECF5)
+val LightOnPrimaryContainer = Color(0xFF001F24)
+val LightBackground = Color(0xFFF5F6F7)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceVariant = Color(0xFFE4E7EA)
+val LightOnSurface = Color(0xFF1A1C1E)
+val LightOnSurfaceVariant = Color(0xFF43494E)

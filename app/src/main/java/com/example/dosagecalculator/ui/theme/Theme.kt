@@ -15,6 +15,8 @@ private val PremiumDarkColorScheme = darkColorScheme(
     onPrimary = OnPrimaryTeal,
     primaryContainer = PrimaryContainer,
     secondary = PrimaryTeal,
+    secondaryContainer = PrimaryContainer,
+    onSecondaryContainer = OnPrimaryContainerDark,
     background = SurfaceDark,
     surface = SurfaceContainerDark,
     surfaceVariant = SurfaceContainerHigh,
@@ -24,9 +26,19 @@ private val PremiumDarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
+    primary = LightPrimary,
+    onPrimary = LightOnPrimary,
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
+    secondary = LightPrimary,
+    secondaryContainer = LightPrimaryContainer,
+    onSecondaryContainer = LightOnPrimaryContainer,
+    background = LightBackground,
+    surface = LightSurface,
+    surfaceVariant = LightSurfaceVariant,
+    onBackground = LightOnSurface,
+    onSurface = LightOnSurface,
+    onSurfaceVariant = LightOnSurfaceVariant
 )
 
 @Composable

@@ -18,14 +18,15 @@ data class SyringeOption(
     val label: String,
     val capacityMl: Double,
     val isU100: Boolean,
-    val markMl: Double
+    val markMl: Double,
+    val majorMarkMl: Double
 )
 
 val SYRINGE_OPTIONS = listOf(
-    SyringeOption("0.3 mL Insulin (30u)", 0.3, true, 0.01),
-    SyringeOption("0.5 mL Insulin (50u)", 0.5, true, 0.01),
-    SyringeOption("1.0 mL Insulin (100u)", 1.0, true, 0.02),
-    SyringeOption("3.0 mL Luer", 3.0, false, 0.1)
+    SyringeOption("0.3 mL Insulin (30u)", 0.3, true, 0.01, 0.05),
+    SyringeOption("0.5 mL Insulin (50u)", 0.5, true, 0.01, 0.1),
+    SyringeOption("1.0 mL Insulin (100u)", 1.0, true, 0.02, 0.1),
+    SyringeOption("3.0 mL Luer", 3.0, false, 0.1, 0.5)
 )
 val DEFAULT_SYRINGE = SYRINGE_OPTIONS[2]
 
@@ -38,7 +39,7 @@ val FREQUENCY_OPTIONS = listOf(
 )
 val DEFAULT_FREQUENCY = FREQUENCY_OPTIONS[1]
 
-private const val EPSILON = 1e-9
+internal const val EPSILON = 1e-9
 private const val OFF_MARK_WARNING_FRACTION = 0.05
 
 // ────────────────────────────────────────────────
@@ -125,6 +126,10 @@ fun formatVolume(volumeMl: Double, syringe: SyringeOption): String =
 
 fun formatDoseCount(doses: Int): String = if (doses == 1) "1 dose" else "$doses doses"
 
+/** For prefilling number fields: 0.125 stays as it is and 150.000 becomes 150. */
+fun trimNumber(value: Double): String =
+    String.format(Locale.US, "%.3f", value).trimEnd('0').trimEnd('.')
+
 fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
     if (syringe.isU100) {
         String.format(Locale.US, "%.0f u", volumeMl * 100.0)
@@ -135,8 +140,7 @@ fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
 fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<String> {
     val warnings = mutableListOf<String>()
     if (reading.overCapacity) {
-        warnings += "Over capacity: ${formatVolume(reading.exactMl, syringe)} will not fit in " +
-            "this ${syringe.label} syringe. Split the dose or use a larger syringe."
+        warnings += "Over capacity: won't fit in a ${syringe.label}. Split the dose or use a larger syringe."
     }
     if (reading.belowSmallestMark) {
         warnings += "Too small to measure: below the smallest mark on this syringe."
@@ -337,22 +341,32 @@ private fun wholeDoses(totalMl: Double, drawMl: Double): Int =
 fun occurrenceDayOffset(index: Int, pinsPerWeek: Double): Int =
     floor(index * 7.0 / pinsPerWeek + EPSILON).toInt()
 
-/** The first occurrence strictly after [afterMillis], stepping in calendar days so the clock time survives DST. */
+/** Steps in calendar days so the clock time survives DST. */
+fun occurrenceAt(
+    startMillis: Long,
+    pinsPerWeek: Double,
+    index: Int,
+    timeZone: TimeZone = TimeZone.getDefault()
+): Long = Calendar.getInstance(timeZone).apply {
+    timeInMillis = startMillis
+    add(Calendar.DAY_OF_YEAR, occurrenceDayOffset(index, pinsPerWeek))
+}.timeInMillis
+
+/** The first occurrence strictly after [afterMillis], or null once [maxOccurrences] have passed. */
 fun nextOccurrence(
     startMillis: Long,
     pinsPerWeek: Double,
     afterMillis: Long,
-    timeZone: TimeZone = TimeZone.getDefault()
-): Long {
+    timeZone: TimeZone = TimeZone.getDefault(),
+    maxOccurrences: Int? = null
+): Long? {
     var index = 0
-    while (true) {
-        val calendar = Calendar.getInstance(timeZone).apply {
-            timeInMillis = startMillis
-            add(Calendar.DAY_OF_YEAR, occurrenceDayOffset(index, pinsPerWeek))
-        }
-        if (calendar.timeInMillis > afterMillis) return calendar.timeInMillis
+    while (maxOccurrences == null || index < maxOccurrences) {
+        val atMillis = occurrenceAt(startMillis, pinsPerWeek, index, timeZone)
+        if (atMillis > afterMillis) return atMillis
         index++
     }
+    return null
 }
 
 /** Sites never used come first, then whichever was used longest ago. */
