@@ -325,7 +325,8 @@ fun PresetButton(
     onNameChange: (String) -> Unit,
     onSave: () -> Boolean,
     onLoad: (String) -> Unit,
-    onDelete: (String) -> (() -> Unit)?
+    onDelete: (String) -> (() -> Unit)?,
+    currentLasts: String? = null
 ) {
     val messages = LocalMessages.current
     var sheetOpen by remember { mutableStateOf(false) }
@@ -389,6 +390,14 @@ fun PresetButton(
                     ) {
                         Text("Save")
                     }
+                }
+
+                currentLasts?.let {
+                    Text(
+                        "Current inputs: $it",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (unreadable > 0) {

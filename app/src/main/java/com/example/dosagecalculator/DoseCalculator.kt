@@ -163,14 +163,16 @@ data class PeptideResult(
     val drawMl: Double,
     val reading: SyringeReading,
     val markDoseMcg: Double,
-    val dosesInVial: Int
+    val dosesInVial: Int,
+    val weeksOfSupply: Double
 )
 
 fun calculatePeptide(
     vialMgInput: String,
     bacWaterMlInput: String,
     doseMcgInput: String,
-    syringe: SyringeOption
+    syringe: SyringeOption,
+    pinsPerWeek: Double
 ): CalcResult<PeptideResult> {
     val collector = ProblemCollector()
     val vialMg = collector.positive("Vial", vialMgInput)
@@ -181,13 +183,15 @@ fun calculatePeptide(
     val concMcgPerMl = (vialMg * 1000.0) / bacWaterMl
     val drawMl = doseMcg / concMcgPerMl
     val reading = readSyringe(drawMl, syringe)
+    val dosesInVial = wholeDoses(bacWaterMl, drawMl)
     return CalcResult.Ok(
         PeptideResult(
             concMcgPerMl = concMcgPerMl,
             drawMl = drawMl,
             reading = reading,
             markDoseMcg = reading.markMl * concMcgPerMl,
-            dosesInVial = wholeDoses(bacWaterMl, drawMl)
+            dosesInVial = dosesInVial,
+            weeksOfSupply = dosesInVial / pinsPerWeek
         )
     )
 }
@@ -332,6 +336,54 @@ fun calculateStack(
 
 private fun wholeDoses(totalMl: Double, drawMl: Double): Int =
     floor(totalMl / drawMl + EPSILON).toInt()
+
+// ────────────────────────────────────────────────
+// Vial duration
+// ────────────────────────────────────────────────
+
+fun vialLastsLabel(weeks: Double): String =
+    String.format(Locale.US, "Vial lasts ~%.1f wks", weeks)
+
+/** A stack's vials run out at different times, so this reports the first one to go. */
+fun stackLastsLabel(result: StackResult): String {
+    val shortest = result.lines.minOf { it.weeksOfSupply }
+    return if (result.lines.size == 1) {
+        vialLastsLabel(shortest)
+    } else {
+        String.format(Locale.US, "First vial lasts ~%.1f wks", shortest)
+    }
+}
+
+private fun frequencyFor(label: String): FrequencyOption? =
+    FREQUENCY_OPTIONS.find { it.label == label }
+
+/** Presets saved before schedules were stored have no frequency, so these return null for them. */
+fun SavedCycleDto.lastsLabel(): String? {
+    val frequency = frequencyFor(frequencyLabel) ?: return null
+    val inputs = compounds.map { CompoundInput(it.name, it.conc, it.dose, it.vialMl) }
+    // Cycle length doesn't change how long a vial lasts, and older presets may not have one.
+    val result = calculateStack(inputs, DEFAULT_SYRINGE, frequency, "1")
+    return (result as? CalcResult.Ok)?.value?.let(::stackLastsLabel)
+}
+
+fun SavedBlendDto.lastsLabel(): String? {
+    val frequency = frequencyFor(frequencyLabel) ?: return null
+    val result = calculateBlend(
+        peptides.map { BlendInput(it.name, it.mg) },
+        bacWater,
+        targetDose,
+        primaryIndex,
+        DEFAULT_SYRINGE,
+        frequency.pinsPerWeek
+    )
+    return (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) }
+}
+
+fun SavedPeptideDto.lastsLabel(): String? {
+    val frequency = frequencyFor(frequencyLabel) ?: return null
+    val result = calculatePeptide(vial, bac, dose, DEFAULT_SYRINGE, frequency.pinsPerWeek)
+    return (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) }
+}
 
 // ────────────────────────────────────────────────
 // Scheduling

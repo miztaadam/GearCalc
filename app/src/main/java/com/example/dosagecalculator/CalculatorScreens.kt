@@ -70,8 +70,15 @@ fun MultiCompoundStackScreen(
                     title = "Stack Presets",
                     nameLabel = "Preset Name (e.g. Winter Bulk)",
                     presets = viewModel.savedPresets.map {
-                        PresetRow(it.cycleName, countLabel(it.compounds.size, "compound"))
+                        PresetRow(
+                            it.cycleName,
+                            listOfNotNull(
+                                countLabel(it.compounds.size, "compound"),
+                                it.lastsLabel()
+                            ).joinToString("  •  ")
+                        )
                     },
+                    currentLasts = (result as? CalcResult.Ok)?.value?.let(::stackLastsLabel),
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },
@@ -344,8 +351,12 @@ fun PeptideReconstitutionScreen(
                     title = "Peptide Presets",
                     nameLabel = "Preset Name",
                     presets = viewModel.savedPresets.map {
-                        PresetRow(it.presetName, "${it.dose} mcg")
+                        PresetRow(
+                            it.presetName,
+                            listOfNotNull("${it.dose} mcg", it.lastsLabel()).joinToString("  •  ")
+                        )
                     },
+                    currentLasts = (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) },
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },
@@ -403,11 +414,28 @@ fun PeptideReconstitutionScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OptionDropdown(
+                        label = "Injection Frequency",
+                        selected = viewModel.selectedFrequency,
+                        options = FREQUENCY_OPTIONS,
+                        optionLabel = { it.label },
+                        onSelect = {
+                            viewModel.selectedFrequency = it
+                            viewModel.saveActive()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 if (result is CalcResult.Ok) {
                     val output = result.value
                     SectionCard("DETAILS") {
+                        Text(
+                            vialLastsLabel(output.weeksOfSupply),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                         Text(
                             String.format(
                                 Locale.US,
@@ -470,8 +498,15 @@ fun MultiPeptideBlendScreen(
                     title = "Blend Presets",
                     nameLabel = "Blend Preset Name",
                     presets = viewModel.savedPresets.map {
-                        PresetRow(it.presetName, countLabel(it.peptides.size, "peptide"))
+                        PresetRow(
+                            it.presetName,
+                            listOfNotNull(
+                                countLabel(it.peptides.size, "peptide"),
+                                it.lastsLabel()
+                            ).joinToString("  •  ")
+                        )
                     },
+                    currentLasts = (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) },
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },

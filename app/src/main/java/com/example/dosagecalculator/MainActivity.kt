@@ -76,7 +76,8 @@ data class SavedPeptideDto(
     val vial: String,
     val bac: String,
     val dose: String,
-    val syringeLabel: String
+    val syringeLabel: String,
+    val frequencyLabel: String
 )
 
 data class CompoundDataDto(val name: String, val conc: String, val dose: String, val vialMl: String)
@@ -232,13 +233,20 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
     var bacWaterMlInput by mutableStateOf("2.0")
     var desiredDoseMcgInput by mutableStateOf("250")
     var selectedSyringe by mutableStateOf(DEFAULT_SYRINGE)
+    var selectedFrequency by mutableStateOf(DEFAULT_FREQUENCY)
 
     var presetNameInput by mutableStateOf("")
     var savedPresets by mutableStateOf<List<SavedPeptideDto>>(emptyList())
     var unreadablePresets by mutableIntStateOf(0)
 
     val result: CalcResult<PeptideResult>
-        get() = calculatePeptide(vialMgInput, bacWaterMlInput, desiredDoseMcgInput, selectedSyringe)
+        get() = calculatePeptide(
+            vialMgInput,
+            bacWaterMlInput,
+            desiredDoseMcgInput,
+            selectedSyringe,
+            selectedFrequency.pinsPerWeek
+        )
 
     init {
         reload()
@@ -261,6 +269,7 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
         bacWaterMlInput = peptide.bac
         desiredDoseMcgInput = peptide.dose
         SYRINGE_OPTIONS.find { it.label == peptide.syringeLabel }?.let { selectedSyringe = it }
+        FREQUENCY_OPTIONS.find { it.label == peptide.frequencyLabel }?.let { selectedFrequency = it }
     }
 
     private fun snapshot(presetName: String) = SavedPeptideDto(
@@ -269,7 +278,8 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
         vialMgInput,
         bacWaterMlInput,
         desiredDoseMcgInput,
-        selectedSyringe.label
+        selectedSyringe.label,
+        selectedFrequency.label
     )
 
     fun saveActive() {
@@ -819,6 +829,7 @@ object StorageHelper {
         .put("bac", peptide.bac)
         .put("dose", peptide.dose)
         .put("syringeLabel", peptide.syringeLabel)
+        .put("frequencyLabel", peptide.frequencyLabel)
 
     internal fun peptideFromJson(presetName: String, obj: JSONObject) = SavedPeptideDto(
         presetName = presetName,
@@ -826,7 +837,8 @@ object StorageHelper {
         vial = obj.getString("vial"),
         bac = obj.getString("bac"),
         dose = obj.getString("dose"),
-        syringeLabel = obj.optString("syringeLabel", "")
+        syringeLabel = obj.optString("syringeLabel", ""),
+        frequencyLabel = obj.optString("frequencyLabel", "")
     )
 
     fun saveActivePeptide(context: Context, peptide: SavedPeptideDto) {

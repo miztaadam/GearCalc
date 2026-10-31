@@ -97,23 +97,64 @@ class DoseCalculatorTest {
     @Test
     fun peptideDrawMatchesHandCalculation() {
         // 5 mg in 2 mL is 2500 mcg/mL, so 250 mcg is 0.1 mL.
-        val result = calculatePeptide("5", "2.0", "250", insulin100).ok()
+        val result = calculatePeptide("5", "2.0", "250", insulin100, 2.0).ok()
         assertEquals(2500.0, result.concMcgPerMl, 1e-9)
         assertEquals(0.1, result.drawMl, 1e-9)
         assertEquals(20, result.dosesInVial)
         assertEquals(250.0, result.markDoseMcg, 1e-6)
+        assertEquals(10.0, result.weeksOfSupply, 1e-9)
     }
 
     @Test
     fun peptideWithNoWaterIsInvalidNotZeroUnits() {
-        val result = calculatePeptide("5", "", "250", insulin100)
+        val result = calculatePeptide("5", "", "250", insulin100, 2.0)
         assertEquals(listOf("BAC water: Required"), (result as CalcResult.Invalid).problems)
     }
 
     @Test
     fun peptideDoseAboveCapacityIsFlagged() {
-        val result = calculatePeptide("1", "1", "500", insulin30).ok()
+        val result = calculatePeptide("1", "1", "500", insulin30, 2.0).ok()
         assertTrue(result.reading.overCapacity)
+    }
+
+    // Vial duration on presets
+
+    private val twiceWeeklyLabel = "Twice Weekly (2x/wk)"
+
+    @Test
+    fun peptidePresetShowsHowLongItsVialLasts() {
+        val preset = SavedPeptideDto("P", "BPC-157", "5", "2.0", "250", "", twiceWeeklyLabel)
+        assertEquals("Vial lasts ~10.0 wks", preset.lastsLabel())
+    }
+
+    @Test
+    fun blendPresetUsesItsDoseBasis() {
+        val peptides = listOf(BlendPeptideDto("A", "5"), BlendPeptideDto("B", "10"))
+        val byA = SavedBlendDto("B", "2", "250", 0, twiceWeeklyLabel, "", peptides)
+        assertEquals("Vial lasts ~10.0 wks", byA.lastsLabel())
+        assertEquals("Vial lasts ~20.0 wks", byA.copy(primaryIndex = 1).lastsLabel())
+    }
+
+    @Test
+    fun stackPresetReportsTheFirstVialToRunOut() {
+        // 0.6 mL and 0.5 mL per pin, twice weekly, from 10 mL vials: 8.3 and 10 weeks.
+        val compounds = listOf(
+            CompoundDataDto("A", "250", "300", "10"),
+            CompoundDataDto("B", "200", "200", "10")
+        )
+        val preset = SavedCycleDto("S", "", twiceWeeklyLabel, "", compounds)
+        assertEquals("First vial lasts ~8.3 wks", preset.lastsLabel())
+        assertEquals(
+            "Vial lasts ~8.3 wks",
+            preset.copy(compounds = compounds.take(1)).lastsLabel()
+        )
+    }
+
+    @Test
+    fun presetsWithoutAScheduleOrValidInputsShowNoDuration() {
+        val noSchedule = SavedPeptideDto("P", "BPC-157", "5", "2.0", "250", "", "")
+        assertEquals(null, noSchedule.lastsLabel())
+        assertEquals(null, noSchedule.copy(frequencyLabel = twiceWeeklyLabel, bac = "").lastsLabel())
     }
 
     // Blend
