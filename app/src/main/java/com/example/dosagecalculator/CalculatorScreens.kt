@@ -25,7 +25,12 @@ import java.util.Locale
 typealias LogDoseAction = (LogDoseRequest) -> Unit
 
 /** Opens the Add Vial form prefilled, for when a vial is actually mixed or opened. */
-typealias AddVialAction = (name: String, totalMlInput: String) -> Unit
+typealias AddVialAction = (
+    name: String,
+    totalMlInput: String,
+    drawMl: Double,
+    frequency: FrequencyOption
+) -> Unit
 
 @Composable
 private fun AddToVialsButton(onClick: () -> Unit) {
@@ -259,7 +264,9 @@ fun MultiCompoundStackScreen(
                             AddToVialsButton(onClick = {
                                 onAddVial(
                                     line.name,
-                                    viewModel.compounds.getOrNull(idx)?.vialMlInput.orEmpty()
+                                    viewModel.compounds.getOrNull(idx)?.vialMlInput.orEmpty(),
+                                    line.drawMl,
+                                    viewModel.selectedFrequency
                                 )
                             })
                         }
@@ -484,7 +491,12 @@ fun PeptideReconstitutionScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         AddToVialsButton(onClick = {
-                            onAddVial(viewModel.peptideName, viewModel.bacWaterMlInput)
+                            onAddVial(
+                                viewModel.peptideName,
+                                viewModel.bacWaterMlInput,
+                                output.drawMl,
+                                viewModel.selectedFrequency
+                            )
                         })
                     }
                 }
@@ -685,7 +697,12 @@ fun MultiPeptideBlendScreen(
                     SectionCard("BLEND DETAILS") {
                         BlendDetails(result.value, blendPeptides)
                         AddToVialsButton(onClick = {
-                            onAddVial(vialName, viewModel.bacWaterMlInput)
+                            onAddVial(
+                                vialName,
+                                viewModel.bacWaterMlInput,
+                                result.value.drawMl,
+                                viewModel.selectedFrequency
+                            )
                         })
                     }
                 }

@@ -108,8 +108,13 @@ fun MainAppScreen(
         destination = AppDestination.LOG
     }
 
-    val addVial: AddVialAction = { name, totalMlInput ->
-        trackerViewModel.vialDraft = VialDraft(name, totalMlInput)
+    val addVial: AddVialAction = { name, totalMlInput, drawMl, frequency ->
+        trackerViewModel.vialDraft = VialDraft(
+            name,
+            totalMlInput,
+            trimNumber(drawMl),
+            frequency.label
+        )
         destination = AppDestination.VIALS
     }
 

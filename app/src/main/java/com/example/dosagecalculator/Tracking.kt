@@ -39,7 +39,9 @@ data class VialRecord(
     val totalMl: Double,
     val remainingMl: Double,
     val mixedAtMillis: Long,
-    val discardAtMillis: Long? = null
+    val discardAtMillis: Long? = null,
+    val plannedDrawMl: Double? = null,
+    val plannedFrequencyLabel: String? = null
 )
 
 data class ReminderRecord(
@@ -78,7 +80,12 @@ data class LogDoseRequest(
 )
 
 /** The Add Vial form's starting values, held in the ViewModel so a calculator can prefill it. */
-data class VialDraft(val name: String = "", val totalMlInput: String = "")
+data class VialDraft(
+    val name: String = "",
+    val totalMlInput: String = "",
+    val drawMlInput: String = "",
+    val frequencyLabel: String = DEFAULT_FREQUENCY.label
+)
 
 val INJECTION_SITES = listOf(
     "Left glute", "Right glute",
@@ -188,7 +195,11 @@ internal fun VialRecord.toJson(): JSONObject = JSONObject()
     .put("totalMl", totalMl)
     .put("remainingMl", remainingMl)
     .put("mixedAt", mixedAtMillis)
-    .apply { discardAtMillis?.let { put("discardAt", it) } }
+    .apply {
+        discardAtMillis?.let { put("discardAt", it) }
+        plannedDrawMl?.let { put("plannedDrawMl", it) }
+        plannedFrequencyLabel?.let { put("plannedFrequencyLabel", it) }
+    }
 
 internal fun vialFromJson(obj: JSONObject) = VialRecord(
     id = obj.getString("id"),
@@ -196,7 +207,10 @@ internal fun vialFromJson(obj: JSONObject) = VialRecord(
     totalMl = obj.getDouble("totalMl"),
     remainingMl = obj.getDouble("remainingMl"),
     mixedAtMillis = obj.getLong("mixedAt"),
-    discardAtMillis = if (obj.has("discardAt")) obj.getLong("discardAt") else null
+    discardAtMillis = if (obj.has("discardAt")) obj.getLong("discardAt") else null,
+    plannedDrawMl = if (obj.has("plannedDrawMl")) obj.getDouble("plannedDrawMl") else null,
+    plannedFrequencyLabel =
+        if (obj.has("plannedFrequencyLabel")) obj.getString("plannedFrequencyLabel") else null
 )
 
 internal fun ReminderRecord.toJson(): JSONObject = JSONObject()

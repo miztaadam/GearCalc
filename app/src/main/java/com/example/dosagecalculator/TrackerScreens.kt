@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -176,17 +174,24 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         entry.draws().forEach { draw -> updateVial(draw.vialId) { it.afterRestore(draw.volumeMl) } }
     }
 
-    fun addVial(name: String, totalMl: Double, mixedAtMillis: Long, discardAfterDays: Int?) {
-        updateVials(
-            vials + VialRecord(
-                id = UUID.randomUUID().toString(),
-                name = name.trim(),
-                totalMl = totalMl,
-                remainingMl = totalMl,
-                mixedAtMillis = mixedAtMillis,
-                discardAtMillis = discardAfterDays?.let { addDays(mixedAtMillis, it) }
-            )
-        )
+    fun newVial(
+        name: String,
+        totalMl: Double,
+        mixedAtMillis: Long,
+        plannedDrawMl: Double?,
+        frequencyLabel: String
+    ) = VialRecord(
+        id = UUID.randomUUID().toString(),
+        name = name.trim(),
+        totalMl = totalMl,
+        remainingMl = totalMl,
+        mixedAtMillis = mixedAtMillis,
+        plannedDrawMl = plannedDrawMl,
+        plannedFrequencyLabel = frequencyLabel
+    )
+
+    fun addVial(vial: VialRecord) {
+        updateVials(vials + vial)
     }
 
     fun recordDraw(vial: VialRecord, ml: Double) {
@@ -789,6 +794,13 @@ private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
     }
 }
 
+private fun vialDurationSummary(forecast: VialForecast): String =
+    listOfNotNull(
+        "About ${formatDoseCount(forecast.dosesLeft)} left",
+        forecast.weeksLeft?.let { String.format(Locale.US, "lasts ~%.1f wks", it) },
+        forecast.runOutMillis?.let { "runs out around ${formatDate(it)}" }
+    ).joinToString(", ")
+
 // ────────────────────────────────────────────────
 // Vial Tracking Screen
 // ────────────────────────────────────────────────
@@ -838,9 +850,15 @@ fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
 private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(draft.name) }
     var totalMlInput by rememberSaveable { mutableStateOf(draft.totalMlInput) }
-    var discardDaysInput by rememberSaveable { mutableStateOf("") }
+    var drawMlInput by rememberSaveable { mutableStateOf(draft.drawMlInput) }
+    var frequencyLabel by rememberSaveable { mutableStateOf(draft.frequencyLabel) }
     var mixedAtMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+
+    val totalMl = (parsePositive(totalMlInput) as? DecimalInput.Valid)?.value
+    val drawMl = (parsePositive(drawMlInput) as? DecimalInput.Valid)?.value
+    val vial = totalMl?.let { viewModel.newVial(name, it, mixedAtMillis, drawMl, frequencyLabel) }
+    val forecast = vial?.let(viewModel::forecast)
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -873,15 +891,33 @@ private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: ()
                     modifier = Modifier.weight(1f),
                     flagEmpty = false
                 )
-                OutlinedTextField(
-                    value = discardDaysInput,
-                    onValueChange = { input -> discardDaysInput = input.filter { it in '0'..'9' } },
-                    label = { Text("Discard After (days)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+                DecimalField(
+                    value = drawMlInput,
+                    onValueChange = { drawMlInput = it },
+                    label = "Draw per Dose (mL)",
+                    modifier = Modifier.weight(1f),
+                    flagEmpty = false
                 )
             }
+            OptionDropdown(
+                label = "Schedule",
+                selected = frequencyLabel,
+                options = FREQUENCY_OPTIONS.map { it.label },
+                optionLabel = { it },
+                onSelect = { frequencyLabel = it },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                forecast?.let(::vialDurationSummary)
+                    ?: "Enter the volume and draw per dose to see how long it lasts.",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (forecast != null) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (forecast != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 modifier = Modifier.fillMaxWidth()
@@ -890,11 +926,11 @@ private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: ()
             }
             Button(
                 onClick = {
-                    val totalMl = (parsePositive(totalMlInput) as DecimalInput.Valid).value
-                    viewModel.addVial(name, totalMl, mixedAtMillis, discardDaysInput.toIntOrNull())
+                    vial?.let(viewModel::addVial)
                     onClose()
                 },
-                enabled = name.isNotBlank() && fieldError(totalMlInput) == null,
+                enabled = name.isNotBlank() && vial != null &&
+                    (drawMlInput.isBlank() || drawMl != null),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Add Vial")
@@ -933,10 +969,7 @@ private fun VialCard(
         )
         forecast?.let {
             Text(
-                listOfNotNull(
-                    "About ${formatDoseCount(it.dosesLeft)} left",
-                    it.runOutMillis?.let { date -> "runs out around ${formatDate(date)}" }
-                ).joinToString(", "),
+                vialDurationSummary(it),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

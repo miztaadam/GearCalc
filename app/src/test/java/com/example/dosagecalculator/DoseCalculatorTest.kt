@@ -137,15 +137,15 @@ class DoseCalculatorTest {
 
     @Test
     fun stackPresetReportsTheFirstVialToRunOut() {
-        // 0.6 mL and 0.5 mL per pin, twice weekly, from 10 mL vials: 8.3 and 10 weeks.
+        // 0.6 mL and 0.5 mL per pin from 10 mL vials: 16 and 20 whole doses, or 8 and 10 weeks.
         val compounds = listOf(
             CompoundDataDto("A", "250", "300", "10"),
             CompoundDataDto("B", "200", "200", "10")
         )
         val preset = SavedCycleDto("S", "", twiceWeeklyLabel, "", compounds)
-        assertEquals("First vial lasts ~8.3 wks", preset.lastsLabel())
+        assertEquals("First vial lasts ~8.0 wks", preset.lastsLabel())
         assertEquals(
-            "Vial lasts ~8.3 wks",
+            "Vial lasts ~8.0 wks",
             preset.copy(compounds = compounds.take(1)).lastsLabel()
         )
     }

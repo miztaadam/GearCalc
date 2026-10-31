@@ -326,7 +326,7 @@ fun calculateStack(
             drawMl = drawMl,
             reading = reading,
             markDeliveredMg = markDeliveredMg,
-            weeksOfSupply = (vialMl / drawMl) / frequency.pinsPerWeek,
+            weeksOfSupply = wholeDoses(vialMl, drawMl) / frequency.pinsPerWeek,
             mlForCycle = mlForCycle,
             vialsForCycle = ceil(mlForCycle / vialMl - EPSILON).toInt()
         )

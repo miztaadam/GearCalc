@@ -22,6 +22,7 @@ data class CycleProgress(val taken: Int, val missed: Int, val total: Int)
 
 data class VialForecast(
     val dosesLeft: Int,
+    val weeksLeft: Double?,
     val runOutMillis: Long?,
     val isLow: Boolean,
     val discardComesFirst: Boolean
@@ -173,9 +174,9 @@ fun reminderForVial(
 }
 
 /**
- * Doses left comes from the average of recent logged draws. A run-out date also needs a schedule,
- * so it's null for a vial with no active reminder, and the whole forecast is null before the
- * first logged draw.
+ * Logged draws and active reminders show what's really happening, so they take priority. Until
+ * those exist, the planned draw and schedule from when the vial was added are used. With no draw
+ * size at all there's no forecast, and with no schedule there's no duration or date.
  */
 fun forecastVial(
     vial: VialRecord,
@@ -189,14 +190,17 @@ fun forecastVial(
         .filter { it.vialId == vial.id }
         .map { it.volumeMl }
         .take(FORECAST_DRAWS)
-    if (recentDraws.isEmpty()) return null
+    val drawMl = if (recentDraws.isEmpty()) vial.plannedDrawMl else recentDraws.average()
+    if (drawMl == null) return null
 
-    val dosesLeft = floor(vial.remainingMl / recentDraws.average() + EPSILON).toInt()
+    val dosesLeft = floor(vial.remainingMl / drawMl + EPSILON).toInt()
     val pinsPerWeek = reminderForVial(vial, reminders, entries)?.frequency()?.pinsPerWeek
+        ?: FREQUENCY_OPTIONS.find { it.label == vial.plannedFrequencyLabel }?.pinsPerWeek
     val daysLeft = pinsPerWeek?.let { ceil(dosesLeft * 7.0 / it).toInt() }
     val runOutMillis = daysLeft?.let { addDays(now, it, timeZone) }
     return VialForecast(
         dosesLeft = dosesLeft,
+        weeksLeft = pinsPerWeek?.let { dosesLeft / it },
         runOutMillis = runOutMillis,
         isLow = dosesLeft <= LOW_STOCK_DOSES || (daysLeft != null && daysLeft <= LOW_STOCK_DAYS),
         discardComesFirst = runOutMillis != null && vial.discardAtMillis != null &&

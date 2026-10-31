@@ -187,6 +187,42 @@ class ScheduleTest {
     }
 
     @Test
+    fun plannedDoseGivesAForecastBeforeAnythingIsLogged() {
+        val planned = VialRecord(
+            "v", "Deca", 10.0, 10.0, 0L,
+            plannedDrawMl = 0.5,
+            plannedFrequencyLabel = twiceWeekly
+        )
+        val forecast = forecastVial(planned, emptyList(), emptyList(), at(1), utc)!!
+        assertEquals(20, forecast.dosesLeft)
+        assertEquals(10.0, forecast.weeksLeft!!, 1e-9)
+        assertEquals(addDays(at(1), 70, utc), forecast.runOutMillis)
+    }
+
+    @Test
+    fun loggedDrawsAndRemindersOverrideThePlan() {
+        val planned = vial.copy(plannedDrawMl = 0.5, plannedFrequencyLabel = twiceWeekly)
+        val forecast = forecastVial(planned, listOf(reminder()), listOf(draw(0.1)), at(1), utc)!!
+        assertEquals(10, forecast.dosesLeft)
+        assertEquals(10.0 / 7.0, forecast.weeksLeft!!, 1e-9)
+    }
+
+    @Test
+    fun plannedDoseWithoutAScheduleHasNoDuration() {
+        val planned = vial.copy(plannedDrawMl = 0.1)
+        val forecast = forecastVial(planned, emptyList(), emptyList(), at(1), utc)!!
+        assertEquals(10, forecast.dosesLeft)
+        assertNull(forecast.weeksLeft)
+    }
+
+    @Test
+    fun plannedDoseSurvivesJsonAndOldVialsStillLoad() {
+        val planned = vial.copy(plannedDrawMl = 0.5, plannedFrequencyLabel = twiceWeekly)
+        assertEquals(planned, vialFromJson(JSONObject(planned.toJson().toString())))
+        assertNull(vialFromJson(JSONObject(vial.toJson().toString())).plannedDrawMl)
+    }
+
+    @Test
     fun stackDrawsCountTowardsEachVialsForecast() {
         val stackEntry = InjectionEntry(
             "1", at(1), "A + B", "250", "mg", "",
