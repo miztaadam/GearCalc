@@ -77,14 +77,19 @@ class DoseCalculatorTest {
     @Test
     fun largeRoundingErrorProducesWarning() {
         val reading = readSyringe(0.03, insulin100)
-        assertEquals(0.04, reading.markMl, 1e-9)
         assertTrue(readingWarnings(reading, insulin100).single().contains("33%"))
     }
 
     @Test
+    fun doseBetweenTwoMarksTakesTheLowerOne() {
+        assertEquals(0.04, readSyringe(0.05, insulin100).markMl, 1e-9)
+        assertEquals(0.02, readSyringe(0.03, insulin100).markMl, 1e-9)
+    }
+
+    @Test
     fun u100AndLuerFormatDifferently() {
-        assertEquals("10.0 u (0.10 mL)", formatVolume(0.1, insulin100))
-        assertEquals("0.10 mL", formatVolume(0.1, luer3))
+        assertEquals("12.5 u (0.125 mL)", formatVolume(0.125, insulin100))
+        assertEquals("0.125 mL", formatVolume(0.125, luer3))
     }
 
     // Peptide

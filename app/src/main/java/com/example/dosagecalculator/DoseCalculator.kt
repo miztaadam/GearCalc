@@ -6,7 +6,6 @@ import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToLong
 
 // ────────────────────────────────────────────────
 // Options
@@ -107,7 +106,8 @@ data class SyringeReading(
 }
 
 fun readSyringe(volumeMl: Double, syringe: SyringeOption): SyringeReading {
-    val marks = (volumeMl / syringe.markMl).roundToLong()
+    // A dose exactly between two marks takes the lower one, so the mark never suggests more than the target.
+    val marks = ceil(volumeMl / syringe.markMl - 0.5 - EPSILON).toLong()
     return SyringeReading(
         exactMl = volumeMl,
         markMl = marks * syringe.markMl,
@@ -118,10 +118,12 @@ fun readSyringe(volumeMl: Double, syringe: SyringeOption): SyringeReading {
 
 fun formatVolume(volumeMl: Double, syringe: SyringeOption): String =
     if (syringe.isU100) {
-        String.format(Locale.US, "%.1f u (%.2f mL)", volumeMl * 100.0, volumeMl)
+        String.format(Locale.US, "%.1f u (%.3f mL)", volumeMl * 100.0, volumeMl)
     } else {
-        String.format(Locale.US, "%.2f mL", volumeMl)
+        String.format(Locale.US, "%.3f mL", volumeMl)
     }
+
+fun formatDoseCount(doses: Int): String = if (doses == 1) "1 dose" else "$doses doses"
 
 fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
     if (syringe.isU100) {

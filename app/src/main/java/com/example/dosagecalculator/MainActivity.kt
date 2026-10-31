@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -753,7 +754,7 @@ fun MainAppScreen(isDarkMode: Boolean, onThemeToggle: (Boolean) -> Unit) {
     val blendViewModel: BlendViewModel = viewModel()
     val trackerViewModel: TrackerViewModel = viewModel()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Map<String, String>?>(null) }
     val tabs = listOf("Oil Stack", "Peptides", "Blend Vial", "Log", "Vials")
@@ -1142,7 +1143,7 @@ fun MultiCompoundStackScreen(viewModel: StackViewModel = viewModel()) {
                                     Text(
                                         String.format(
                                             Locale.US,
-                                            "+%.2f mL  •  ~%.1f wks  •  %d vial(s) for cycle",
+                                            "+%.3f mL  •  ~%.1f wks  •  %d vial(s) for cycle",
                                             line.drawMl,
                                             line.weeksOfSupply,
                                             line.vialsForCycle
@@ -1328,9 +1329,9 @@ fun PeptideReconstitutionScreen(viewModel: PeptideViewModel = viewModel()) {
                         Text(
                             String.format(
                                 Locale.US,
-                                "%.0f mcg/mL  •  %d doses in vial",
+                                "%.0f mcg/mL  •  %s in vial",
                                 output.concMcgPerMl,
-                                output.dosesInVial
+                                formatDoseCount(output.dosesInVial)
                             ),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1568,7 +1569,7 @@ private fun BlendResults(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text("Doses in vial:")
-        Text("${output.dosesInVial} doses", fontWeight = FontWeight.Bold)
+        Text(formatDoseCount(output.dosesInVial), fontWeight = FontWeight.Bold)
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
