@@ -259,7 +259,7 @@ private fun MonthGrid(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .aspectRatio(1f),
+                        .aspectRatio(1.2f),
                     contentAlignment = Alignment.Center
                 ) {
                     if (dayOfMonth != null) {

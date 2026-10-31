@@ -25,17 +25,8 @@ import java.util.Locale
 /** What "Log Dose" hands to the log form: compound, amount, unit and volume drawn. */
 typealias LogDoseAction = (compound: String, doseAmount: String, doseUnit: String, volumeMl: Double) -> Unit
 
-@Composable
-private fun ScreenHeader(title: String, action: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        action()
-    }
-}
+private fun countLabel(count: Int, noun: String): String =
+    if (count == 1) "1 $noun" else "$count ${noun}s"
 
 @Composable
 private fun CalculatorColumn(content: @Composable ColumnScope.() -> Unit) {
@@ -75,21 +66,19 @@ fun MultiCompoundStackScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             CalculatorColumn {
-                ScreenHeader("Oil Stack") {
-                    PresetButton(
-                        title = "Stack Presets",
-                        nameLabel = "Preset Name (e.g. Winter Bulk)",
-                        presets = viewModel.savedPresets.map {
-                            PresetRow(it.cycleName, "${it.compounds.size} compounds")
-                        },
-                        unreadable = viewModel.unreadablePresets,
-                        nameInput = viewModel.presetNameInput,
-                        onNameChange = { viewModel.presetNameInput = it },
-                        onSave = viewModel::savePreset,
-                        onLoad = viewModel::loadPreset,
-                        onDelete = viewModel::deletePreset
-                    )
-                }
+                PresetButton(
+                    title = "Stack Presets",
+                    nameLabel = "Preset Name (e.g. Winter Bulk)",
+                    presets = viewModel.savedPresets.map {
+                        PresetRow(it.cycleName, countLabel(it.compounds.size, "compound"))
+                    },
+                    unreadable = viewModel.unreadablePresets,
+                    nameInput = viewModel.presetNameInput,
+                    onNameChange = { viewModel.presetNameInput = it },
+                    onSave = viewModel::savePreset,
+                    onLoad = viewModel::loadPreset,
+                    onDelete = viewModel::deletePreset
+                )
 
                 OptionDropdown(
                     label = "Syringe Size",
@@ -116,7 +105,7 @@ fun MultiCompoundStackScreen(
                             viewModel.selectedFrequency = it
                             viewModel.saveSettings()
                         },
-                        modifier = Modifier.weight(1.5f)
+                        modifier = Modifier.weight(2f)
                     )
                     DecimalField(
                         value = viewModel.cycleWeeksInput,
@@ -196,7 +185,7 @@ fun MultiCompoundStackScreen(
                                         item.concInput = it
                                         viewModel.saveActive()
                                     },
-                                    label = "Conc (mg/mL)",
+                                    label = "mg/mL",
                                     modifier = Modifier.weight(1f)
                                 )
                                 DecimalField(
@@ -351,21 +340,19 @@ fun PeptideReconstitutionScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             CalculatorColumn {
-                ScreenHeader("Peptide") {
-                    PresetButton(
-                        title = "Peptide Presets",
-                        nameLabel = "Preset Name",
-                        presets = viewModel.savedPresets.map {
-                            PresetRow(it.presetName, "${it.dose} mcg")
-                        },
-                        unreadable = viewModel.unreadablePresets,
-                        nameInput = viewModel.presetNameInput,
-                        onNameChange = { viewModel.presetNameInput = it },
-                        onSave = viewModel::savePreset,
-                        onLoad = viewModel::loadPreset,
-                        onDelete = viewModel::deletePreset
-                    )
-                }
+                PresetButton(
+                    title = "Peptide Presets",
+                    nameLabel = "Preset Name",
+                    presets = viewModel.savedPresets.map {
+                        PresetRow(it.presetName, "${it.dose} mcg")
+                    },
+                    unreadable = viewModel.unreadablePresets,
+                    nameInput = viewModel.presetNameInput,
+                    onNameChange = { viewModel.presetNameInput = it },
+                    onSave = viewModel::savePreset,
+                    onLoad = viewModel::loadPreset,
+                    onDelete = viewModel::deletePreset
+                )
 
                 SectionCard("RECONSTITUTION") {
                     OutlinedTextField(
@@ -479,21 +466,19 @@ fun MultiPeptideBlendScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
             CalculatorColumn {
-                ScreenHeader("Blend Vial") {
-                    PresetButton(
-                        title = "Blend Presets",
-                        nameLabel = "Blend Preset Name",
-                        presets = viewModel.savedPresets.map {
-                            PresetRow(it.presetName, "${it.peptides.size} peptides")
-                        },
-                        unreadable = viewModel.unreadablePresets,
-                        nameInput = viewModel.presetNameInput,
-                        onNameChange = { viewModel.presetNameInput = it },
-                        onSave = viewModel::savePreset,
-                        onLoad = viewModel::loadPreset,
-                        onDelete = viewModel::deletePreset
-                    )
-                }
+                PresetButton(
+                    title = "Blend Presets",
+                    nameLabel = "Blend Preset Name",
+                    presets = viewModel.savedPresets.map {
+                        PresetRow(it.presetName, countLabel(it.peptides.size, "peptide"))
+                    },
+                    unreadable = viewModel.unreadablePresets,
+                    nameInput = viewModel.presetNameInput,
+                    onNameChange = { viewModel.presetNameInput = it },
+                    onSave = viewModel::savePreset,
+                    onLoad = viewModel::loadPreset,
+                    onDelete = viewModel::deletePreset
+                )
 
                 blendPeptides.forEachIndexed { idx, p ->
                     Card(

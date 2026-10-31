@@ -113,6 +113,7 @@ fun <T> OptionDropdown(
             value = optionLabel(selected),
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
             label = { Text(label) },
             trailingIcon = {
                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
@@ -239,6 +240,7 @@ fun formatTime(millis: Long): String =
 // ────────────────────────────────────────────────
 
 /** Pinned under each calculator, so the answer stays in view while the inputs above it change. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ResultBar(
     syringe: SyringeOption,
@@ -271,7 +273,8 @@ fun ResultBar(
                     overflow = TextOverflow.Ellipsis
                 )
             } else {
-                if (LocalConfiguration.current.screenHeightDp >= MIN_HEIGHT_FOR_GRAPHIC_DP) {
+                val hasRoom = LocalConfiguration.current.screenHeightDp >= MIN_HEIGHT_FOR_GRAPHIC_DP
+                if (hasRoom && !WindowInsets.isImeVisible) {
                     SyringeGraphic(syringe, segments)
                 }
                 Row(
@@ -337,7 +340,7 @@ fun PresetButton(
         }
     }
 
-    OutlinedButton(onClick = { sheetOpen = true }) {
+    OutlinedButton(onClick = { sheetOpen = true }, modifier = Modifier.fillMaxWidth()) {
         Icon(
             Icons.Default.Bookmarks,
             contentDescription = null,

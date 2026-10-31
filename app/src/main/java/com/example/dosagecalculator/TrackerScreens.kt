@@ -22,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -311,7 +313,9 @@ fun AddButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier)
         onClick = onClick,
         icon = { Icon(Icons.Default.Add, contentDescription = null) },
         text = { Text(label) },
-        modifier = modifier.padding(16.dp)
+        modifier = modifier
+            .padding(16.dp)
+            .semantics { contentDescription = label }
     )
 }
 
