@@ -22,8 +22,23 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
 
-/** What "Log Dose" hands to the log form: compound, amount, unit and volume drawn. */
-typealias LogDoseAction = (compound: String, doseAmount: String, doseUnit: String, volumeMl: Double) -> Unit
+typealias LogDoseAction = (LogDoseRequest) -> Unit
+
+/** Opens the Add Vial form prefilled, for when a vial is actually mixed or opened. */
+typealias AddVialAction = (name: String, totalMlInput: String) -> Unit
+
+@Composable
+private fun AddToVialsButton(onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.IconSize)
+        )
+        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+        Text("Add to Vials")
+    }
+}
 
 private fun countLabel(count: Int, noun: String): String =
     if (count == 1) "1 $noun" else "$count ${noun}s"
@@ -57,7 +72,8 @@ private fun ColourDot(color: Color) {
 @Composable
 fun MultiCompoundStackScreen(
     viewModel: StackViewModel = viewModel(),
-    onLogDose: LogDoseAction
+    onLogDose: LogDoseAction,
+    onAddVial: AddVialAction
 ) {
     val concPresets = listOf("50", "100", "150", "200", "250", "300", "400", "500")
     val syringe = viewModel.selectedSyringe
@@ -240,6 +256,12 @@ fun MultiCompoundStackScreen(
                         )
                         result.value.lines.forEachIndexed { idx, line ->
                             StackLineRow(idx, line, syringe)
+                            AddToVialsButton(onClick = {
+                                onAddVial(
+                                    line.name,
+                                    viewModel.compounds.getOrNull(idx)?.vialMlInput.orEmpty()
+                                )
+                            })
                         }
                     }
                 }
@@ -260,10 +282,15 @@ fun MultiCompoundStackScreen(
             onLogDose = {
                 output?.let { stack ->
                     onLogDose(
-                        stack.lines.joinToString(" + ") { it.name },
-                        trimNumber(stack.lines.sumOf { it.pinMg }),
-                        "mg",
-                        stack.total.exactMl
+                        LogDoseRequest(
+                            compound = stack.lines.joinToString(" + ") { it.name },
+                            doseAmount = trimNumber(stack.lines.sumOf { it.pinMg }),
+                            doseUnit = "mg",
+                            volumeMl = stack.total.exactMl,
+                            vialDraws = stack.lines
+                                .takeIf { it.size > 1 }.orEmpty()
+                                .map { it.name to it.drawMl }
+                        )
                     )
                 }
             }
@@ -339,7 +366,8 @@ private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption)
 @Composable
 fun PeptideReconstitutionScreen(
     viewModel: PeptideViewModel = viewModel(),
-    onLogDose: LogDoseAction
+    onLogDose: LogDoseAction,
+    onAddVial: AddVialAction
 ) {
     val syringe = viewModel.selectedSyringe
     val result = viewModel.result
@@ -455,6 +483,9 @@ fun PeptideReconstitutionScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        AddToVialsButton(onClick = {
+                            onAddVial(viewModel.peptideName, viewModel.bacWaterMlInput)
+                        })
                     }
                 }
             }
@@ -470,7 +501,14 @@ fun PeptideReconstitutionScreen(
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             onLogDose = {
                 output?.let {
-                    onLogDose(viewModel.peptideName, viewModel.desiredDoseMcgInput, "mcg", it.drawMl)
+                    onLogDose(
+                        LogDoseRequest(
+                            viewModel.peptideName,
+                            viewModel.desiredDoseMcgInput,
+                            "mcg",
+                            it.drawMl
+                        )
+                    )
                 }
             }
         )
@@ -484,12 +522,14 @@ fun PeptideReconstitutionScreen(
 @Composable
 fun MultiPeptideBlendScreen(
     viewModel: BlendViewModel = viewModel(),
-    onLogDose: LogDoseAction
+    onLogDose: LogDoseAction,
+    onAddVial: AddVialAction
 ) {
     val messages = LocalMessages.current
     val blendPeptides = viewModel.blendPeptides
     val syringe = viewModel.selectedSyringe
     val result = viewModel.result
+    val vialName = blendPeptides.joinToString(" + ") { it.name }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
@@ -644,6 +684,9 @@ fun MultiPeptideBlendScreen(
                 if (result is CalcResult.Ok) {
                     SectionCard("BLEND DETAILS") {
                         BlendDetails(result.value, blendPeptides)
+                        AddToVialsButton(onClick = {
+                            onAddVial(vialName, viewModel.bacWaterMlInput)
+                        })
                     }
                 }
             }
@@ -659,13 +702,15 @@ fun MultiPeptideBlendScreen(
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             onLogDose = {
                 output?.let {
-                    val names = blendPeptides.joinToString(" + ") { peptide -> peptide.name }
                     val basis = blendPeptides.getOrNull(viewModel.primaryIndex)?.name.orEmpty()
                     onLogDose(
-                        "$names (by $basis)",
-                        viewModel.targetDoseInput,
-                        "mcg",
-                        it.drawMl
+                        LogDoseRequest(
+                            compound = "$vialName (by $basis)",
+                            doseAmount = viewModel.targetDoseInput,
+                            doseUnit = "mcg",
+                            volumeMl = it.drawMl,
+                            vialName = vialName
+                        )
                     )
                 }
             }

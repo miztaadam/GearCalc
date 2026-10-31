@@ -57,6 +57,7 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
     var unreadableRecords by mutableIntStateOf(0)
         private set
     var draft by mutableStateOf<LogDraft?>(null)
+    var vialDraft by mutableStateOf<VialDraft?>(null)
 
     init {
         reload()
@@ -80,7 +81,9 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         doseUnit: String = DOSE_UNITS[0],
         volumeMl: Double? = null,
         takenAtMillis: Long = System.currentTimeMillis(),
-        reminderId: String? = null
+        reminderId: String? = null,
+        vialName: String = compound,
+        vialDraws: List<Pair<String, Double>> = emptyList()
     ) {
         val name = compound.trim()
         draft = LogDraft(
@@ -90,9 +93,12 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             volumeInput = volumeMl?.let(::trimNumber).orEmpty(),
             takenAtMillis = takenAtMillis,
             site = null,
-            vialId = vials.find { it.name.equals(name, ignoreCase = true) }?.id,
+            vialId = if (vialDraws.isEmpty()) matchVial(vials, vialName)?.id else null,
             reminderId = reminderId
-                ?: reminders.find { it.label.equals(name, ignoreCase = true) }?.id
+                ?: reminders.find { it.label.equals(name, ignoreCase = true) }?.id,
+            stackDraws = vialDraws.mapNotNull { (vialLabel, ml) ->
+                matchVial(vials, vialLabel)?.let { VialDraw(it.id, ml) }
+            }
         )
     }
 
@@ -118,7 +124,8 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             site = entry.site,
             vialId = entry.vialId,
             reminderId = entry.reminderId,
-            editingId = entry.id
+            editingId = entry.id,
+            stackDraws = entry.stackDraws
         )
     }
 
@@ -138,14 +145,14 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             site = site,
             vialId = current.vialId,
             volumeMl = volumeMl,
-            reminderId = current.reminderId
+            reminderId = current.reminderId,
+            stackDraws = current.stackDraws
         )
         updateEntries(entries.filter { it.id != entry.id } + entry)
-        if (current.vialId != null && volumeMl != null) {
-            updateVial(current.vialId) { it.afterDraw(volumeMl) }
-        }
+        applyDraws(entry)
         draft = null
-        return vials.find { it.id == current.vialId }?.takeIf { forecast(it)?.isLow == true }
+        val usedVials = entry.draws().mapNotNull { draw -> vials.find { it.id == draw.vialId } }
+        return usedVials.firstOrNull { forecast(it)?.isLow == true }
     }
 
     fun forecast(vial: VialRecord): VialForecast? =
@@ -157,16 +164,16 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         restoreVolume(entry)
         return {
             updateEntries(entries + entry)
-            if (entry.vialId != null && entry.volumeMl != null) {
-                updateVial(entry.vialId) { it.afterDraw(entry.volumeMl) }
-            }
+            applyDraws(entry)
         }
     }
 
+    private fun applyDraws(entry: InjectionEntry) {
+        entry.draws().forEach { draw -> updateVial(draw.vialId) { it.afterDraw(draw.volumeMl) } }
+    }
+
     private fun restoreVolume(entry: InjectionEntry) {
-        if (entry.vialId != null && entry.volumeMl != null) {
-            updateVial(entry.vialId) { it.afterRestore(entry.volumeMl) }
-        }
+        entry.draws().forEach { draw -> updateVial(draw.vialId) { it.afterRestore(draw.volumeMl) } }
     }
 
     fun addVial(name: String, totalMl: Double, mixedAtMillis: Long, discardAfterDays: Int?) {
@@ -418,7 +425,29 @@ private fun LogEntrySheet(viewModel: TrackerViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (viewModel.vials.isNotEmpty()) {
+            if (draft.stackDraws.isNotEmpty()) {
+                Text(
+                    "Draws from",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                draft.stackDraws.forEach { draw ->
+                    viewModel.vials.find { it.id == draw.vialId }?.let { vial ->
+                        Text(
+                            "${vial.name}: ${trimNumber(draw.volumeMl)} mL",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        val alreadyDrawn = viewModel.entries
+                            .find { it.id == draft.editingId }
+                            ?.draws().orEmpty()
+                            .filter { it.vialId == vial.id }
+                            .sumOf { it.volumeMl }
+                        if (draw.volumeMl > vial.remainingMl + alreadyDrawn + EPSILON) {
+                            WarningText("This is more than ${vial.name} has left on record.")
+                        }
+                    }
+                }
+            } else if (viewModel.vials.isNotEmpty()) {
                 OptionDropdown(
                     label = "From Vial (optional)",
                     selected = selectedVial,
@@ -767,7 +796,6 @@ private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
 @Composable
 fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
     val messages = LocalMessages.current
-    var sheetOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (viewModel.vials.isEmpty()) {
@@ -795,19 +823,21 @@ fun VialTrackingScreen(viewModel: TrackerViewModel = viewModel()) {
         }
         AddButton(
             label = "Add Vial",
-            onClick = { sheetOpen = true },
+            onClick = { viewModel.vialDraft = VialDraft() },
             modifier = Modifier.align(Alignment.BottomEnd)
         )
     }
 
-    if (sheetOpen) VialSheet(viewModel, onClose = { sheetOpen = false })
+    viewModel.vialDraft?.let { draft ->
+        VialSheet(viewModel, draft, onClose = { viewModel.vialDraft = null })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VialSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var totalMlInput by rememberSaveable { mutableStateOf("") }
+private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(draft.name) }
+    var totalMlInput by rememberSaveable { mutableStateOf(draft.totalMlInput) }
     var discardDaysInput by rememberSaveable { mutableStateOf("") }
     var mixedAtMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }

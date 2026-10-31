@@ -95,10 +95,22 @@ fun MainAppScreen(
         onOpenLogHandled()
     }
 
-    val logDose: LogDoseAction = { compound, doseAmount, doseUnit, volumeMl ->
-        trackerViewModel.startDraft(compound, doseAmount, doseUnit, volumeMl)
+    val logDose: LogDoseAction = { request ->
+        trackerViewModel.startDraft(
+            compound = request.compound,
+            doseAmount = request.doseAmount,
+            doseUnit = request.doseUnit,
+            volumeMl = request.volumeMl,
+            vialName = request.vialName,
+            vialDraws = request.vialDraws
+        )
         logSection = LogSection.HISTORY
         destination = AppDestination.LOG
+    }
+
+    val addVial: AddVialAction = { name, totalMlInput ->
+        trackerViewModel.vialDraft = VialDraft(name, totalMlInput)
+        destination = AppDestination.VIALS
     }
 
     fun reloadAll() {
@@ -243,9 +255,9 @@ fun MainAppScreen(
                         }
                         Box(modifier = Modifier.weight(1f)) {
                             when (calculatorMode) {
-                                CalculatorMode.STACK -> MultiCompoundStackScreen(stackViewModel, logDose)
-                                CalculatorMode.PEPTIDE -> PeptideReconstitutionScreen(peptideViewModel, logDose)
-                                CalculatorMode.BLEND -> MultiPeptideBlendScreen(blendViewModel, logDose)
+                                CalculatorMode.STACK -> MultiCompoundStackScreen(stackViewModel, logDose, addVial)
+                                CalculatorMode.PEPTIDE -> PeptideReconstitutionScreen(peptideViewModel, logDose, addVial)
+                                CalculatorMode.BLEND -> MultiPeptideBlendScreen(blendViewModel, logDose, addVial)
                             }
                         }
                     }

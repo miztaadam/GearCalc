@@ -187,6 +187,43 @@ class ScheduleTest {
     }
 
     @Test
+    fun stackDrawsCountTowardsEachVialsForecast() {
+        val stackEntry = InjectionEntry(
+            "1", at(1), "A + B", "250", "mg", "",
+            volumeMl = 1.1,
+            stackDraws = listOf(VialDraw("v", 0.1), VialDraw("other", 1.0))
+        )
+        assertEquals(10, forecastVial(vial, emptyList(), listOf(stackEntry), at(1), utc)!!.dosesLeft)
+    }
+
+    @Test
+    fun entryDrawsCoverEverySource() {
+        assertEquals(listOf(VialDraw("v", 0.1)), draw(0.1).draws())
+        assertTrue(entry(at(1)).draws().isEmpty())
+        val noVolume = entry(at(1)).copy(vialId = "v")
+        assertTrue(noVolume.draws().isEmpty())
+    }
+
+    @Test
+    fun stackDrawsSurviveJson() {
+        val entry = InjectionEntry(
+            "1", 1L, "A + B", "1", "mg", "",
+            stackDraws = listOf(VialDraw("a", 0.6), VialDraw("b", 0.5))
+        )
+        assertEquals(entry, injectionFromJson(JSONObject(entry.toJson().toString())))
+    }
+
+    @Test
+    fun matchingPrefersTheNewestVialWithSomeLeft() {
+        val old = VialRecord("old", "BPC-157", 2.0, 1.0, 0L)
+        val new = VialRecord("new", "bpc-157", 2.0, 2.0, 1L)
+        val empty = VialRecord("empty", "BPC-157", 2.0, 0.0, 2L)
+        assertEquals("new", matchVial(listOf(old, new, empty), " BPC-157 ")?.id)
+        assertEquals("empty", matchVial(listOf(empty), "BPC-157")?.id)
+        assertNull(matchVial(listOf(old), "Other"))
+    }
+
+    @Test
     fun trimmedNumbersDropOnlyTrailingZeros() {
         assertEquals("150", trimNumber(150.0))
         assertEquals("0.125", trimNumber(0.125))

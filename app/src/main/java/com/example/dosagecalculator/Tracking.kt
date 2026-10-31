@@ -18,6 +18,8 @@ import kotlin.math.min
 /** Items that parsed, plus a count of the ones that didn't, so callers can report them. */
 data class Loaded<T>(val items: List<T>, val skipped: Int = 0)
 
+data class VialDraw(val vialId: String, val volumeMl: Double)
+
 data class InjectionEntry(
     val id: String,
     val takenAtMillis: Long,
@@ -27,7 +29,8 @@ data class InjectionEntry(
     val site: String,
     val vialId: String? = null,
     val volumeMl: Double? = null,
-    val reminderId: String? = null
+    val reminderId: String? = null,
+    val stackDraws: List<VialDraw> = emptyList()
 )
 
 data class VialRecord(
@@ -60,8 +63,22 @@ data class LogDraft(
     val site: String?,
     val vialId: String?,
     val reminderId: String?,
-    val editingId: String? = null
+    val editingId: String? = null,
+    val stackDraws: List<VialDraw> = emptyList()
 )
+
+/** What a calculator hands to the log form. A multi-compound stack lists one draw per compound. */
+data class LogDoseRequest(
+    val compound: String,
+    val doseAmount: String,
+    val doseUnit: String,
+    val volumeMl: Double,
+    val vialName: String = compound,
+    val vialDraws: List<Pair<String, Double>> = emptyList()
+)
+
+/** The Add Vial form's starting values, held in the ViewModel so a calculator can prefill it. */
+data class VialDraft(val name: String = "", val totalMlInput: String = "")
 
 val INJECTION_SITES = listOf(
     "Left glute", "Right glute",
@@ -75,6 +92,19 @@ val DOSE_UNITS = listOf("mg", "mcg")
 // ────────────────────────────────────────────────
 // Vial and date helpers
 // ────────────────────────────────────────────────
+
+/** One entry per vial used: a stack draws from several, anything else from at most one. */
+fun InjectionEntry.draws(): List<VialDraw> = when {
+    stackDraws.isNotEmpty() -> stackDraws
+    vialId != null && volumeMl != null -> listOf(VialDraw(vialId, volumeMl))
+    else -> emptyList()
+}
+
+/** An old vial can share a name with its replacement, so prefer the newest with some left. */
+fun matchVial(vials: List<VialRecord>, name: String): VialRecord? {
+    val named = vials.filter { it.name.equals(name.trim(), ignoreCase = true) }
+    return named.lastOrNull { it.remainingMl > 0.0 } ?: named.lastOrNull()
+}
 
 fun VialRecord.afterDraw(ml: Double): VialRecord =
     copy(remainingMl = max(0.0, remainingMl - ml))
@@ -125,6 +155,13 @@ internal fun InjectionEntry.toJson(): JSONObject = JSONObject()
         vialId?.let { put("vialId", it) }
         volumeMl?.let { put("volumeMl", it) }
         reminderId?.let { put("reminderId", it) }
+        if (stackDraws.isNotEmpty()) {
+            put("stackDraws", JSONArray().apply {
+                stackDraws.forEach {
+                    put(JSONObject().put("vialId", it.vialId).put("volumeMl", it.volumeMl))
+                }
+            })
+        }
     }
 
 internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
@@ -136,7 +173,13 @@ internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
     site = obj.optString("site", ""),
     vialId = if (obj.has("vialId")) obj.getString("vialId") else null,
     volumeMl = if (obj.has("volumeMl")) obj.getDouble("volumeMl") else null,
-    reminderId = if (obj.has("reminderId")) obj.getString("reminderId") else null
+    reminderId = if (obj.has("reminderId")) obj.getString("reminderId") else null,
+    stackDraws = obj.optJSONArray("stackDraws")?.let { array ->
+        (0 until array.length()).map { index ->
+            val draw = array.getJSONObject(index)
+            VialDraw(draw.getString("vialId"), draw.getDouble("volumeMl"))
+        }
+    }.orEmpty()
 )
 
 internal fun VialRecord.toJson(): JSONObject = JSONObject()

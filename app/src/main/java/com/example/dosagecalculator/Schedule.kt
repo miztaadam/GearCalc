@@ -166,7 +166,9 @@ fun reminderForVial(
 ): ReminderRecord? {
     val active = reminders.filter { it.enabled }
     return active.find { it.label.equals(vial.name, ignoreCase = true) }
-        ?: entries.firstOrNull { it.vialId == vial.id && it.reminderId != null }
+        ?: entries.firstOrNull { entry ->
+            entry.reminderId != null && entry.draws().any { it.vialId == vial.id }
+        }
             ?.let { entry -> active.find { it.id == entry.reminderId } }
 }
 
@@ -183,8 +185,9 @@ fun forecastVial(
     timeZone: TimeZone = TimeZone.getDefault()
 ): VialForecast? {
     val recentDraws = entries
+        .flatMap { it.draws() }
         .filter { it.vialId == vial.id }
-        .mapNotNull { it.volumeMl }
+        .map { it.volumeMl }
         .take(FORECAST_DRAWS)
     if (recentDraws.isEmpty()) return null
 
