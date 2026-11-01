@@ -9,10 +9,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.error
@@ -330,25 +334,39 @@ fun PresetButton(
 ) {
     val messages = LocalMessages.current
     var sheetOpen by remember { mutableStateOf(false) }
-    var confirmOverwrite by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
 
     fun save() {
         if (onSave()) {
-            sheetOpen = false
             messages.show("Preset saved")
         } else {
             messages.show("Couldn't save that preset.")
         }
     }
 
-    OutlinedButton(onClick = { sheetOpen = true }, modifier = Modifier.fillMaxWidth()) {
-        Icon(
-            Icons.Default.Bookmarks,
-            contentDescription = null,
-            modifier = Modifier.size(ButtonDefaults.IconSize)
-        )
-        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-        Text("Presets (${presets.size})")
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedButton(onClick = { sheetOpen = true }, modifier = Modifier.weight(1f)) {
+            Icon(
+                Icons.Default.Bookmarks,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Presets (${presets.size})")
+        }
+        Button(onClick = { naming = true }, modifier = Modifier.weight(1f)) {
+            Icon(
+                Icons.Default.Save,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Save Preset")
+        }
     }
 
     if (sheetOpen) {
@@ -365,40 +383,6 @@ fun PresetButton(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = onNameChange,
-                        label = { Text(nameLabel) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val name = nameInput.trim()
-                            if (presets.any { it.name.equals(name, ignoreCase = true) }) {
-                                confirmOverwrite = true
-                            } else {
-                                save()
-                            }
-                        },
-                        enabled = nameInput.isNotBlank()
-                    ) {
-                        Text("Save")
-                    }
-                }
-
-                currentLasts?.let {
-                    Text(
-                        "Current inputs: $it",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
                 if (unreadable > 0) {
                     WarningText("$unreadable saved preset(s) couldn't be read and were skipped.")
@@ -442,9 +426,68 @@ fun PresetButton(
         }
     }
 
-    if (confirmOverwrite) {
+    if (naming) {
+        val focusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+        fun cancelNaming() {
+            naming = false
+            onNameChange("")
+        }
+
         AlertDialog(
-            onDismissRequest = { confirmOverwrite = false },
+            onDismissRequest = ::cancelNaming,
+            title = { Text("Save Preset") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = onNameChange,
+                        label = { Text(nameLabel) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                    currentLasts?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        naming = false
+                        val name = nameInput.trim()
+                        if (presets.any { it.name.equals(name, ignoreCase = true) }) {
+                            confirmOverwrite = true
+                        } else {
+                            save()
+                        }
+                    },
+                    enabled = nameInput.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = ::cancelNaming) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmOverwrite) {
+        fun backToNaming() {
+            confirmOverwrite = false
+            naming = true
+        }
+
+        AlertDialog(
+            onDismissRequest = ::backToNaming,
             title = { Text("Replace preset?") },
             text = { Text("A preset called \"${nameInput.trim()}\" already exists.") },
             confirmButton = {
@@ -456,7 +499,7 @@ fun PresetButton(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOverwrite = false }) { Text("Cancel") }
+                TextButton(onClick = ::backToNaming) { Text("Cancel") }
             }
         )
     }
