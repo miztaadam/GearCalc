@@ -54,8 +54,8 @@ private fun CalculatorColumn(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
 }
@@ -133,7 +133,8 @@ fun MultiCompoundStackScreen(
                             viewModel.selectedFrequency = it
                             viewModel.saveSettings()
                         },
-                        modifier = Modifier.weight(2f)
+                        modifier = Modifier.weight(2f),
+                        selectedLabel = { it.shortLabel }
                     )
                     DecimalField(
                         value = viewModel.cycleWeeksInput,
@@ -141,7 +142,7 @@ fun MultiCompoundStackScreen(
                             viewModel.cycleWeeksInput = it
                             viewModel.saveSettings()
                         },
-                        label = "Length (wks)",
+                        label = "Weeks",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -155,8 +156,8 @@ fun MultiCompoundStackScreen(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -205,7 +206,7 @@ fun MultiCompoundStackScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 DecimalField(
                                     value = item.concInput,
@@ -222,7 +223,7 @@ fun MultiCompoundStackScreen(
                                         item.weeklyDoseInput = it
                                         viewModel.saveActive()
                                     },
-                                    label = "Weekly (mg)",
+                                    label = "mg/week",
                                     modifier = Modifier.weight(1f)
                                 )
                                 DecimalField(
@@ -231,8 +232,8 @@ fun MultiCompoundStackScreen(
                                         item.vialMlInput = it
                                         viewModel.saveActive()
                                     },
-                                    label = "Vial (mL)",
-                                    modifier = Modifier.weight(0.9f)
+                                    label = "Vial mL",
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -307,62 +308,67 @@ fun MultiCompoundStackScreen(
 
 @Composable
 private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("${index + 1}. ${line.name}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(
-                String.format(
-                    Locale.US,
-                    "+%.3f mL  •  ~%.1f wks  •  %d vial(s) for cycle",
-                    line.drawMl,
-                    line.weeksOfSupply,
-                    line.vialsForCycle
-                ),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                String.format(
-                    Locale.US,
-                    "Target %.1f mg, at nearest mark %.1f mg",
-                    line.pinMg,
-                    line.markDeliveredMg
-                ),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.padding(start = 8.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.End
+            Text(
+                "${index + 1}. ${line.name}",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.padding(start = 8.dp)
             ) {
-                Text(
-                    "PULL TO",
-                    fontSize = 9.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    formatVolume(line.reading.exactMl, syringe),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    "Nearest mark ${formatMark(line.reading.markMl, syringe)}",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        "PULL TO",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        formatVolume(line.reading.exactMl, syringe),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Nearest mark ${formatMark(line.reading.markMl, syringe)}",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+        Text(
+            String.format(
+                Locale.US,
+                "+%.3f mL  •  ~%.1f wks  •  %d vial(s) for cycle",
+                line.drawMl,
+                line.weeksOfSupply,
+                line.vialsForCycle
+            ),
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            String.format(
+                Locale.US,
+                "Target %.1f mg, at nearest mark %.1f mg",
+                line.pinMg,
+                line.markDeliveredMg
+            ),
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -577,7 +583,7 @@ fun MultiPeptideBlendScreen(
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(14.dp)
+                                .padding(10.dp)
                                 .fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -664,7 +670,7 @@ fun MultiPeptideBlendScreen(
                             viewModel.targetDoseInput = it
                             viewModel.saveActive()
                         },
-                        label = "Target Dose (mcg)",
+                        label = "Dose (mcg)",
                         modifier = Modifier.weight(1f)
                     )
                 }

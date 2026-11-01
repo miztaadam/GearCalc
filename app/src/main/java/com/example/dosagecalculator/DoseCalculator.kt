@@ -11,7 +11,8 @@ import kotlin.math.floor
 // Options
 // ────────────────────────────────────────────────
 
-data class FrequencyOption(val label: String, val pinsPerWeek: Double)
+/** [label] is stored in saved data, so changing the wording would orphan existing presets. */
+data class FrequencyOption(val label: String, val pinsPerWeek: Double, val shortLabel: String)
 
 /** [markMl] is the assumed spacing of printed marks; real syringes can differ. */
 data class SyringeOption(
@@ -31,11 +32,11 @@ val SYRINGE_OPTIONS = listOf(
 val DEFAULT_SYRINGE = SYRINGE_OPTIONS[2]
 
 val FREQUENCY_OPTIONS = listOf(
-    FrequencyOption("Once Weekly (1x/wk)", 1.0),
-    FrequencyOption("Twice Weekly (2x/wk)", 2.0),
-    FrequencyOption("Every 3 Days (E3D)", 7.0 / 3.0),
-    FrequencyOption("Every Other Day (EOD)", 3.5),
-    FrequencyOption("Daily (ED)", 7.0)
+    FrequencyOption("Once Weekly (1x/wk)", 1.0, "Once weekly"),
+    FrequencyOption("Twice Weekly (2x/wk)", 2.0, "Twice weekly"),
+    FrequencyOption("Every 3 Days (E3D)", 7.0 / 3.0, "Every 3 days"),
+    FrequencyOption("Every Other Day (EOD)", 3.5, "Every 2 days"),
+    FrequencyOption("Daily (ED)", 7.0, "Daily")
 )
 val DEFAULT_FREQUENCY = FREQUENCY_OPTIONS[1]
 

@@ -282,7 +282,7 @@ fun LogScreen(
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
             LogSection.entries.forEachIndexed { index, option ->
                 SegmentedButton(
@@ -894,7 +894,7 @@ private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: ()
                 DecimalField(
                     value = drawMlInput,
                     onValueChange = { drawMlInput = it },
-                    label = "Draw per Dose (mL)",
+                    label = "mL per Dose",
                     modifier = Modifier.weight(1f),
                     flagEmpty = false
                 )
@@ -909,7 +909,7 @@ private fun VialSheet(viewModel: TrackerViewModel, draft: VialDraft, onClose: ()
             )
             Text(
                 forecast?.let(::vialDurationSummary)
-                    ?: "Enter the volume and draw per dose to see how long it lasts.",
+                    ?: "Enter the volume and mL per dose to see how long it lasts.",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (forecast != null) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (forecast != null) {

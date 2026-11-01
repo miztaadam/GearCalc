@@ -89,7 +89,7 @@ fun DecimalField(
     OutlinedTextField(
         value = value,
         onValueChange = { onValueChange(sanitizeDecimalInput(it)) },
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         isError = error != null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
@@ -105,7 +105,8 @@ fun <T> OptionDropdown(
     options: List<T>,
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedLabel: (T) -> String = optionLabel
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -114,7 +115,7 @@ fun <T> OptionDropdown(
         modifier = modifier
     ) {
         OutlinedTextField(
-            value = optionLabel(selected),
+            value = selectedLabel(selected),
             onValueChange = {},
             readOnly = true,
             singleLine = true,
@@ -209,7 +210,7 @@ fun SectionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -259,8 +260,8 @@ fun ResultBar(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (reading == null) {
                 Text(
@@ -288,18 +289,13 @@ fun ResultBar(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "PULL TO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
                             formatVolume(reading.exactMl, syringe),
-                            fontSize = 20.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "Nearest mark ${formatMark(reading.markMl, syringe)}",
+                            "Pull to this  •  nearest mark ${formatMark(reading.markMl, syringe)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -43,14 +43,14 @@ fun SyringeGraphic(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(42.dp)
             .semantics { contentDescription = description }
     ) {
         val strokeWidth = 1.5.dp.toPx()
         val needleWidth = 18.dp.toPx()
         val plungerWidth = 24.dp.toPx()
         val barrelTop = 2.dp.toPx()
-        val barrelHeight = 26.dp.toPx()
+        val barrelHeight = 18.dp.toPx()
         val barrelMiddle = barrelTop + barrelHeight / 2
         val barrelEnd = size.width - plungerWidth
         val pixelsPerMl = (barrelEnd - needleWidth) / syringe.capacityMl.toFloat()

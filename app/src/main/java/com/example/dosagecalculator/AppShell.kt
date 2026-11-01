@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,12 @@ fun MainAppScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Map<String, String>?>(null) }
     val isKeyboardOpen = WindowInsets.isImeVisible
+    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+    // A screen too short to scroll couldn't bring a hidden top bar back, and the menu lives there.
+    LaunchedEffect(destination, calculatorMode, logSection) {
+        topBarScroll.state.heightOffset = 0f
+    }
 
     LaunchedEffect(openLogRequest) {
         val request = openLogRequest ?: return@LaunchedEffect
@@ -151,6 +158,7 @@ fun MainAppScreen(
 
     CompositionLocalProvider(LocalMessages provides messages) {
         Scaffold(
+            modifier = Modifier.nestedScroll(topBarScroll.nestedScrollConnection),
             topBar = {
                 TopAppBar(
                     title = {
@@ -208,16 +216,19 @@ fun MainAppScreen(
                             }
                         }
                     },
+                    expandedHeight = 52.dp,
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    scrollBehavior = topBarScroll
                 )
             },
             bottomBar = {
                 if (!isKeyboardOpen) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                         AppDestination.entries.forEach { item ->
-                            NavigationBarItem(
+                            ShortNavigationBarItem(
                                 selected = destination == item,
                                 onClick = { destination = item },
                                 icon = { Icon(item.icon, contentDescription = null) },
@@ -244,7 +255,7 @@ fun MainAppScreen(
                         SingleChoiceSegmentedButtonRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
                             CalculatorMode.entries.forEachIndexed { index, mode ->
                                 SegmentedButton(
