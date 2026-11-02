@@ -338,6 +338,23 @@ fun calculateStack(
 private fun wholeDoses(totalMl: Double, drawMl: Double): Int =
     floor(totalMl / drawMl + EPSILON).toInt()
 
+/** One injection of the whole stack. Only a multi-compound stack needs separate vial draws. */
+fun stackLogRequest(stack: StackResult): LogDoseRequest = LogDoseRequest(
+    compound = stack.lines.joinToString(" + ") { it.name },
+    doseAmount = trimNumber(stack.lines.sumOf { it.pinMg }),
+    doseUnit = "mg",
+    volumeMl = stack.total.exactMl,
+    vialDraws = stack.lines.takeIf { it.size > 1 }.orEmpty().map { it.name to it.drawMl }
+)
+
+/** Null if the preset's saved numbers can't be calculated. */
+fun SavedCycleDto.logRequest(frequency: FrequencyOption): LogDoseRequest? {
+    val inputs = compounds.map { CompoundInput(it.name, it.conc, it.dose, it.vialMl) }
+    // Length doesn't change the dose per injection, and older presets may not have one.
+    val result = calculateStack(inputs, DEFAULT_SYRINGE, frequency, "1")
+    return (result as? CalcResult.Ok)?.value?.let(::stackLogRequest)
+}
+
 // ────────────────────────────────────────────────
 // Vial duration
 // ────────────────────────────────────────────────

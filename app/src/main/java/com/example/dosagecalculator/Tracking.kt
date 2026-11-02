@@ -52,7 +52,8 @@ data class ReminderRecord(
     val enabled: Boolean,
     val doseAmount: String = "",
     val doseUnit: String = DOSE_UNITS[0],
-    val cycleWeeks: Double? = null
+    val cycleWeeks: Double? = null,
+    val presetName: String? = null
 )
 
 /** The injection being added or edited. It's held in the ViewModel so it survives rotation. */
@@ -221,7 +222,10 @@ internal fun ReminderRecord.toJson(): JSONObject = JSONObject()
     .put("enabled", enabled)
     .put("doseAmount", doseAmount)
     .put("doseUnit", doseUnit)
-    .apply { cycleWeeks?.let { put("cycleWeeks", it) } }
+    .apply {
+        cycleWeeks?.let { put("cycleWeeks", it) }
+        presetName?.let { put("presetName", it) }
+    }
 
 internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
     id = obj.getString("id"),
@@ -231,7 +235,8 @@ internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
     enabled = obj.optBoolean("enabled", true),
     doseAmount = obj.optString("doseAmount", ""),
     doseUnit = obj.optString("doseUnit", DOSE_UNITS[0]),
-    cycleWeeks = if (obj.has("cycleWeeks")) obj.getDouble("cycleWeeks") else null
+    cycleWeeks = if (obj.has("cycleWeeks")) obj.getDouble("cycleWeeks") else null,
+    presetName = if (obj.has("presetName")) obj.getString("presetName") else null
 )
 
 internal fun <T> parseJsonList(json: String?, parse: (JSONObject) -> T): Loaded<T> {

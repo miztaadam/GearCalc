@@ -259,6 +259,70 @@ class ScheduleTest {
         assertNull(matchVial(listOf(old), "Other"))
     }
 
+    private val bulkPreset = SavedCycleDto(
+        "Bulk", "", twiceWeekly, "12",
+        listOf(
+            CompoundDataDto("Testosterone E", "250", "300", "10"),
+            CompoundDataDto("Deca", "300", "300", "10")
+        )
+    )
+
+    @Test
+    fun presetLinkedReminderTakesTheScheduleAndDoseFromThePreset() {
+        val linked = ReminderRecord("r", "", "", at(1), true).syncedWith(bulkPreset)
+        assertEquals(twiceWeekly, linked.frequencyLabel)
+        assertEquals(12.0, linked.cycleWeeks!!, 0.0)
+        assertEquals("300", linked.doseAmount)
+        assertEquals("Bulk", linked.presetName)
+        assertEquals(24, linked.totalDoses())
+    }
+
+    @Test
+    fun cycleFromPresetPlacesEveryInjectionOnTheCalendar() {
+        val linked = ReminderRecord("r", "", "", at(1), true).syncedWith(bulkPreset)
+        val doses = scheduledDoses(linked, emptyList(), Long.MIN_VALUE, Long.MAX_VALUE, at(1), utc)
+        assertEquals(24, doses.size)
+        assertEquals(addDays(at(1), 80, utc), doses.last().atMillis)
+    }
+
+    @Test
+    fun editingThePresetUpdatesTheLinkedReminder() {
+        val linked = ReminderRecord("r", "", "", at(1), true).syncedWith(bulkPreset)
+        val edited = bulkPreset.copy(frequencyLabel = daily, lengthWeeks = "2")
+        val updated = linked.syncedWith(edited)
+        assertEquals(daily, updated.frequencyLabel)
+        assertEquals(14, updated.totalDoses())
+        assertEquals(at(1), updated.startMillis)
+    }
+
+    @Test
+    fun presetWithoutAScheduleLeavesTheReminderAlone() {
+        val linked = ReminderRecord("r", "Bulk", twiceWeekly, at(1), true, presetName = "Bulk")
+        assertEquals(linked, linked.syncedWith(bulkPreset.copy(frequencyLabel = "")))
+    }
+
+    @Test
+    fun presetLogRequestDrawsFromEachCompound() {
+        val request = bulkPreset.logRequest(FREQUENCY_OPTIONS[1])!!
+        assertEquals("Testosterone E + Deca", request.compound)
+        assertEquals(1.1, request.volumeMl, 1e-9)
+        assertEquals(listOf("Testosterone E", "Deca"), request.vialDraws.map { it.first })
+        assertEquals(0.6, request.vialDraws[0].second, 1e-9)
+    }
+
+    @Test
+    fun startTimeAlreadyPassedTodayMovesToTomorrow() {
+        assertEquals(at(2), firstReminderTime(at(1, 0), 9, 0, at(1, 12), utc))
+        assertEquals(at(1, 15), firstReminderTime(at(1, 0), 15, 0, at(1, 12), utc))
+        assertEquals(at(5), firstReminderTime(at(5, 0), 9, 0, at(1, 12), utc))
+    }
+
+    @Test
+    fun presetLinkSurvivesJson() {
+        val linked = ReminderRecord("r", "Bulk", twiceWeekly, 5L, true, presetName = "Bulk")
+        assertEquals(linked, reminderFromJson(JSONObject(linked.toJson().toString())))
+    }
+
     @Test
     fun trimmedNumbersDropOnlyTrailingZeros() {
         assertEquals("150", trimNumber(150.0))

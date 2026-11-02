@@ -288,19 +288,7 @@ fun MultiCompoundStackScreen(
             },
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             onLogDose = {
-                output?.let { stack ->
-                    onLogDose(
-                        LogDoseRequest(
-                            compound = stack.lines.joinToString(" + ") { it.name },
-                            doseAmount = trimNumber(stack.lines.sumOf { it.pinMg }),
-                            doseUnit = "mg",
-                            volumeMl = stack.total.exactMl,
-                            vialDraws = stack.lines
-                                .takeIf { it.size > 1 }.orEmpty()
-                                .map { it.name to it.drawMl }
-                        )
-                    )
-                }
+                output?.let { onLogDose(stackLogRequest(it)) }
             }
         )
     }

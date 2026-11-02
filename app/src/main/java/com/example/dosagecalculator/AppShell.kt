@@ -94,6 +94,10 @@ fun MainAppScreen(
         topBarScroll.state.heightOffset = 0f
     }
 
+    LaunchedEffect(stackViewModel.savedPresets) {
+        trackerViewModel.syncPresets(stackViewModel.savedPresets)
+    }
+
     LaunchedEffect(openLogRequest) {
         val request = openLogRequest ?: return@LaunchedEffect
         destination = AppDestination.LOG

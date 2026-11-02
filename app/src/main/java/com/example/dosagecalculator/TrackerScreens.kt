@@ -56,6 +56,8 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         private set
     var draft by mutableStateOf<LogDraft?>(null)
     var vialDraft by mutableStateOf<VialDraft?>(null)
+    var presets by mutableStateOf<List<SavedCycleDto>>(emptyList())
+        private set
 
     init {
         reload()
@@ -93,7 +95,8 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
             site = null,
             vialId = if (vialDraws.isEmpty()) matchVial(vials, vialName)?.id else null,
             reminderId = reminderId
-                ?: reminders.find { it.label.equals(name, ignoreCase = true) }?.id,
+                ?: reminders.find { it.label.equals(name, ignoreCase = true) }?.id
+                ?: reminders.find { logRequestFor(it)?.compound.equals(name, ignoreCase = true) }?.id,
             stackDraws = vialDraws.mapNotNull { (vialLabel, ml) ->
                 matchVial(vials, vialLabel)?.let { VialDraw(it.id, ml) }
             }
@@ -103,13 +106,61 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
     /** Logging a past dose keeps its scheduled time, so it lands on the right day. */
     fun startDraftForReminder(reminderId: String, atMillis: Long? = null) {
         val reminder = reminders.find { it.id == reminderId } ?: return
-        startDraft(
-            compound = reminder.label,
-            doseAmount = reminder.doseAmount,
-            doseUnit = reminder.doseUnit,
-            takenAtMillis = minOf(atMillis ?: Long.MAX_VALUE, System.currentTimeMillis()),
-            reminderId = reminder.id
-        )
+        val takenAtMillis = minOf(atMillis ?: Long.MAX_VALUE, System.currentTimeMillis())
+        val request = logRequestFor(reminder)
+        if (request != null) {
+            startDraft(
+                compound = request.compound,
+                doseAmount = request.doseAmount,
+                doseUnit = request.doseUnit,
+                volumeMl = request.volumeMl,
+                takenAtMillis = takenAtMillis,
+                reminderId = reminder.id,
+                vialDraws = request.vialDraws
+            )
+        } else {
+            startDraft(
+                compound = reminder.label,
+                doseAmount = reminder.doseAmount,
+                doseUnit = reminder.doseUnit,
+                takenAtMillis = takenAtMillis,
+                reminderId = reminder.id
+            )
+        }
+    }
+
+    private fun presetFor(reminder: ReminderRecord): SavedCycleDto? =
+        reminder.presetName?.let { name ->
+            presets.find { it.cycleName.equals(name, ignoreCase = true) }
+        }
+
+    private fun logRequestFor(reminder: ReminderRecord): LogDoseRequest? {
+        val frequency = reminder.frequency() ?: return null
+        return presetFor(reminder)?.logRequest(frequency)
+    }
+
+    /** Keeps linked reminders matching their presets. A deleted preset leaves its reminder as it was. */
+    fun syncPresets(updated: List<SavedCycleDto>) {
+        presets = updated
+        val synced = reminders.map { reminder ->
+            presetFor(reminder)?.let(reminder::syncedWith) ?: reminder
+        }
+        if (synced == reminders) return
+        val changed = synced.filter { it !in reminders }
+        updateReminders(synced)
+        changed.forEach { ReminderScheduler.schedule(app, it) }
+    }
+
+    fun startCycle(preset: SavedCycleDto, startDayMillis: Long, hour: Int, minute: Int) {
+        val reminder = ReminderRecord(
+            id = UUID.randomUUID().toString(),
+            label = preset.cycleName,
+            frequencyLabel = preset.frequencyLabel,
+            startMillis = firstReminderTime(startDayMillis, hour, minute, System.currentTimeMillis()),
+            enabled = true
+        ).syncedWith(preset)
+        updateReminders(reminders + reminder)
+        ReminderScheduler.schedule(app, reminder)
     }
 
     fun startEditing(entry: InjectionEntry) {
@@ -214,14 +265,11 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         doseUnit: String,
         cycleWeeks: Double?
     ) {
-        val now = System.currentTimeMillis()
-        val chosen = withTime(startDayMillis, hour, minute)
-        val isEarlierToday = chosen <= now && startOfDay(chosen) == startOfDay(now)
         val reminder = ReminderRecord(
             id = UUID.randomUUID().toString(),
             label = label.trim(),
             frequencyLabel = frequency.label,
-            startMillis = if (isEarlierToday) addDays(chosen, 1) else chosen,
+            startMillis = firstReminderTime(startDayMillis, hour, minute, System.currentTimeMillis()),
             enabled = true,
             doseAmount = doseAmount,
             doseUnit = doseUnit,
@@ -278,6 +326,8 @@ fun LogScreen(
     section: LogSection,
     onSectionChange: (LogSection) -> Unit
 ) {
+    var cycleSheetOpen by rememberSaveable { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
@@ -291,6 +341,23 @@ fun LogScreen(
                     shape = SegmentedButtonDefaults.itemShape(index, LogSection.entries.size),
                     label = { Text(option.label) }
                 )
+            }
+        }
+
+        if (section != LogSection.HISTORY) {
+            OutlinedButton(
+                onClick = { cycleSheetOpen = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                )
+                Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                Text("Start Cycle from Preset")
             }
         }
 
@@ -317,6 +384,7 @@ fun LogScreen(
     }
 
     if (viewModel.draft != null) LogEntrySheet(viewModel)
+    if (cycleSheetOpen) CycleSheet(viewModel, onClose = { cycleSheetOpen = false })
 }
 
 @Composable
@@ -584,6 +652,150 @@ private fun LogEntrySheet(viewModel: TrackerViewModel) {
 // Reminders
 // ────────────────────────────────────────────────
 
+/** Asks for notifications if they're off, then calls [onFinished] either way. */
+@Composable
+private fun rememberNotificationPermission(onFinished: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val messages = LocalMessages.current
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) messages.show("Notifications are off, so reminders won't appear.")
+        onFinished()
+    }
+    return {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onFinished()
+        }
+    }
+}
+
+private fun cycleSummary(preset: SavedCycleDto, startMillis: Long): String? {
+    val frequency = FREQUENCY_OPTIONS.find { it.label == preset.frequencyLabel } ?: return null
+    val reminder = ReminderRecord("", preset.cycleName, frequency.label, startMillis, true)
+        .syncedWith(preset)
+    val total = reminder.totalDoses() ?: return "${frequency.shortLabel}  •  no end date"
+    if (total < 1) return null
+    val lastDose = occurrenceAt(startMillis, frequency.pinsPerWeek, total - 1)
+    return "${frequency.shortLabel}  •  $total injections  •  last on ${formatDate(lastDose)}"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CycleSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
+    val requestPermissionThenClose = rememberNotificationPermission(onClose)
+
+    var presetName by rememberSaveable { mutableStateOf(viewModel.presets.firstOrNull()?.cycleName) }
+    var startDay by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var hour by rememberSaveable { mutableIntStateOf(9) }
+    var minute by rememberSaveable { mutableIntStateOf(0) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showTimePicker by rememberSaveable { mutableStateOf(false) }
+
+    val preset = viewModel.presets.find { it.cycleName == presetName }
+    val startMillis = firstReminderTime(startDay, hour, minute, System.currentTimeMillis())
+    val summary = preset?.let { cycleSummary(it, startMillis) }
+    val alreadyRunning = viewModel.reminders.any { reminder ->
+        reminder.enabled && reminder.presetName.equals(presetName, ignoreCase = true)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Start Cycle from Preset", style = MaterialTheme.typography.titleMedium)
+
+            if (viewModel.presets.isEmpty()) {
+                Text(
+                    "Save an Oil Stack preset first, then start it here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                OptionDropdown(
+                    label = "Oil Stack Preset",
+                    selected = preset,
+                    options = viewModel.presets,
+                    optionLabel = { it?.cycleName ?: "Choose a preset" },
+                    onSelect = { presetName = it?.cycleName },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Starts ${formatDate(startMillis)}")
+                    }
+                    OutlinedButton(
+                        onClick = { showTimePicker = true },
+                        modifier = Modifier.weight(0.7f)
+                    ) {
+                        Text(String.format(Locale.US, "%02d:%02d", hour, minute))
+                    }
+                }
+                if (summary != null) {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else if (preset != null) {
+                    WarningText("Save this preset again so it has a schedule and length.")
+                }
+                if (alreadyRunning) WarningText("This preset already has a cycle running.")
+                Button(
+                    onClick = {
+                        preset?.let { viewModel.startCycle(it, startDay, hour, minute) }
+                        requestPermissionThenClose()
+                    },
+                    enabled = summary != null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Start Cycle")
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        DatePickerAlert(
+            initialMillis = startDay,
+            onConfirm = { startDay = it },
+            onDismiss = { showDatePicker = false }
+        )
+    }
+    if (showTimePicker) {
+        TimePickerAlert(
+            initialHour = hour,
+            initialMinute = minute,
+            onConfirm = { newHour, newMinute ->
+                hour = newHour
+                minute = newMinute
+            },
+            onDismiss = { showTimePicker = false }
+        )
+    }
+}
+
 @Composable
 private fun ReminderList(viewModel: TrackerViewModel) {
     val messages = LocalMessages.current
@@ -646,8 +858,7 @@ private fun ReminderList(viewModel: TrackerViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val messages = LocalMessages.current
+    val requestPermissionThenClose = rememberNotificationPermission(onClose)
 
     var label by rememberSaveable { mutableStateOf("") }
     var frequency by remember { mutableStateOf(DEFAULT_FREQUENCY) }
@@ -659,13 +870,6 @@ private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
     var cycleWeeksInput by rememberSaveable { mutableStateOf("") }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
-
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) messages.show("Notifications are off, so reminders won't appear.")
-        onClose()
-    }
 
     val canAdd = label.isNotBlank() &&
         (doseAmount.isBlank() || fieldError(doseAmount) == null) &&
@@ -755,16 +959,7 @@ private fun ReminderSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
                         doseUnit,
                         (parsePositive(cycleWeeksInput) as? DecimalInput.Valid)?.value
                     )
-                    val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) != PackageManager.PERMISSION_GRANTED
-                    if (needsPermission) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        onClose()
-                    }
+                    requestPermissionThenClose()
                 },
                 enabled = canAdd,
                 modifier = Modifier.fillMaxWidth()

@@ -100,6 +100,33 @@ fun ReminderRecord.totalDoses(): Int? {
     return floor(weeks * pinsPerWeek + EPSILON).toInt()
 }
 
+/** Brings a linked reminder in line with its preset. A preset with no schedule leaves it unchanged. */
+fun ReminderRecord.syncedWith(preset: SavedCycleDto): ReminderRecord {
+    val frequency = FREQUENCY_OPTIONS.find { it.label == preset.frequencyLabel } ?: return this
+    val dose = preset.logRequest(frequency)
+    return copy(
+        label = preset.cycleName,
+        frequencyLabel = frequency.label,
+        cycleWeeks = (parsePositive(preset.lengthWeeks) as? DecimalInput.Valid)?.value,
+        doseAmount = dose?.doseAmount ?: doseAmount,
+        doseUnit = dose?.doseUnit ?: doseUnit,
+        presetName = preset.cycleName
+    )
+}
+
+/** A time already gone today moves to tomorrow, so a new schedule never starts with a missed dose. */
+fun firstReminderTime(
+    dayMillis: Long,
+    hour: Int,
+    minute: Int,
+    now: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): Long {
+    val chosen = withTime(dayMillis, hour, minute, timeZone)
+    val isEarlierToday = chosen <= now && startOfDay(chosen, timeZone) == startOfDay(now, timeZone)
+    return if (isEarlierToday) addDays(chosen, 1, timeZone) else chosen
+}
+
 fun InjectionEntry.matches(reminder: ReminderRecord): Boolean =
     reminderId == reminder.id || compound.equals(reminder.label, ignoreCase = true)
 
