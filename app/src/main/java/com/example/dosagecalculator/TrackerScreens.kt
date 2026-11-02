@@ -6,11 +6,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -20,7 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
@@ -151,13 +157,14 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         changed.forEach { ReminderScheduler.schedule(app, it) }
     }
 
-    fun startCycle(preset: SavedCycleDto, startDayMillis: Long, hour: Int, minute: Int) {
+    fun startCycle(preset: SavedCycleDto, start: CycleStart) {
         val reminder = ReminderRecord(
             id = UUID.randomUUID().toString(),
             label = preset.cycleName,
             frequencyLabel = preset.frequencyLabel,
-            startMillis = firstReminderTime(startDayMillis, hour, minute, System.currentTimeMillis()),
-            enabled = true
+            startMillis = start.startMillis,
+            enabled = true,
+            weekOffsets = start.weekOffsets
         ).syncedWith(preset)
         updateReminders(reminders + reminder)
         ReminderScheduler.schedule(app, reminder)
@@ -677,14 +684,95 @@ private fun rememberNotificationPermission(onFinished: () -> Unit): () -> Unit {
     }
 }
 
-private fun cycleSummary(preset: SavedCycleDto, startMillis: Long): String? {
+private fun cycleSummary(preset: SavedCycleDto, start: CycleStart): String? {
     val frequency = FREQUENCY_OPTIONS.find { it.label == preset.frequencyLabel } ?: return null
-    val reminder = ReminderRecord("", preset.cycleName, frequency.label, startMillis, true)
-        .syncedWith(preset)
-    val total = reminder.totalDoses() ?: return "${frequency.shortLabel}  •  no end date"
+    val reminder = ReminderRecord(
+        "",
+        preset.cycleName,
+        frequency.label,
+        start.startMillis,
+        true,
+        weekOffsets = start.weekOffsets
+    ).syncedWith(preset)
+    val first = "First on ${formatDate(start.startMillis)}"
+    val total = reminder.totalDoses() ?: return "$first  •  no end date"
     if (total < 1) return null
-    val lastDose = occurrenceAt(startMillis, frequency.pinsPerWeek, total - 1)
-    return "${frequency.shortLabel}  •  $total injections  •  last on ${formatDate(lastDose)}"
+    val lastDose = occurrenceAt(
+        start.startMillis,
+        frequency.pinsPerWeek,
+        total - 1,
+        weekOffsets = start.weekOffsets
+    )
+    return "$first  •  $total injections  •  last on ${formatDate(lastDose)}"
+}
+
+private fun weekdayOf(millis: Long): Int =
+    Calendar.getInstance().apply { timeInMillis = millis }.get(Calendar.DAY_OF_WEEK)
+
+/** Short names of the days a schedule lands on, such as "Mon, Thu". */
+private fun weekdayNames(reminder: ReminderRecord): String {
+    val names = DateFormatSymbols.getInstance().shortWeekdays
+    return reminder.weekOffsets.joinToString(", ") { offset ->
+        names[weekdayOf(addDays(reminder.startMillis, offset))]
+    }
+}
+
+@Composable
+private fun WeekdayPicker(
+    label: String,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    unavailable: Int? = null
+) {
+    val firstDayOfWeek = Calendar.getInstance().firstDayOfWeek
+    val names = DateFormatSymbols.getInstance().shortWeekdays
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            (0 until 7).map { (firstDayOfWeek - 1 + it) % 7 + 1 }.forEach { weekday ->
+                val isSelected = weekday == selected
+                val isEnabled = weekday != unavailable
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            enabled = isEnabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(weekday) }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        names[weekday],
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            isSelected -> MaterialTheme.colorScheme.onPrimary
+                            isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -694,14 +782,24 @@ private fun CycleSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
 
     var presetName by rememberSaveable { mutableStateOf(viewModel.presets.firstOrNull()?.cycleName) }
     var startDay by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    var firstWeekday by rememberSaveable { mutableIntStateOf(weekdayOf(System.currentTimeMillis())) }
+    var secondWeekday by rememberSaveable { mutableIntStateOf(pairedWeekday(firstWeekday)) }
     var hour by rememberSaveable { mutableIntStateOf(9) }
     var minute by rememberSaveable { mutableIntStateOf(0) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
 
     val preset = viewModel.presets.find { it.cycleName == presetName }
-    val startMillis = firstReminderTime(startDay, hour, minute, System.currentTimeMillis())
-    val summary = preset?.let { cycleSummary(it, startMillis) }
+    val frequency = FREQUENCY_OPTIONS.find { it.label == preset?.frequencyLabel }
+    val weekdayCount = frequency?.let(::fixedWeekdayCount) ?: 0
+    val start = cycleStart(
+        startDay,
+        hour,
+        minute,
+        listOf(firstWeekday, secondWeekday).take(weekdayCount),
+        System.currentTimeMillis()
+    )
+    val summary = preset?.let { cycleSummary(it, start) }
     val alreadyRunning = viewModel.reminders.any { reminder ->
         reminder.enabled && reminder.presetName.equals(presetName, ignoreCase = true)
     }
@@ -734,6 +832,31 @@ private fun CycleSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
                     onSelect = { presetName = it?.cycleName },
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (weekdayCount > 0) {
+                    WeekdayPicker(
+                        label = if (weekdayCount > 1) "First Injection Day" else "Injection Day",
+                        selected = firstWeekday,
+                        onSelect = {
+                            firstWeekday = it
+                            secondWeekday = pairedWeekday(it)
+                        }
+                    )
+                }
+                if (weekdayCount > 1) {
+                    WeekdayPicker(
+                        label = "Second Injection Day",
+                        selected = secondWeekday,
+                        onSelect = { secondWeekday = it },
+                        unavailable = firstWeekday
+                    )
+                }
+                if (frequency != null && weekdayCount == 0) {
+                    Text(
+                        "${frequency.shortLabel} moves across the week, so the days follow your start date.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -742,7 +865,13 @@ private fun CycleSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
                         onClick = { showDatePicker = true },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Starts ${formatDate(startMillis)}")
+                        Text(
+                            if (weekdayCount > 0) {
+                                "From ${formatDate(startDay)}"
+                            } else {
+                                "Starts ${formatDate(start.startMillis)}"
+                            }
+                        )
                     }
                     OutlinedButton(
                         onClick = { showTimePicker = true },
@@ -764,7 +893,7 @@ private fun CycleSheet(viewModel: TrackerViewModel, onClose: () -> Unit) {
                 if (alreadyRunning) WarningText("This preset already has a cycle running.")
                 Button(
                     onClick = {
-                        preset?.let { viewModel.startCycle(it, startDay, hour, minute) }
+                        preset?.let { viewModel.startCycle(it, start) }
                         requestPermissionThenClose()
                     },
                     enabled = summary != null,
@@ -813,7 +942,9 @@ private fun ReminderList(viewModel: TrackerViewModel) {
                     supportingContent = {
                         Text(
                             listOfNotNull(
-                                "${reminder.frequencyLabel} at ${formatTime(reminder.startMillis)}",
+                                reminder.weekOffsets.takeIf { it.isNotEmpty() }
+                                    ?.let { weekdayNames(reminder) } ?: reminder.frequencyLabel,
+                                "at ${formatTime(reminder.startMillis)}",
                                 "Starts ${formatDate(reminder.startMillis)}",
                                 reminder.doseAmount.takeIf { it.isNotBlank() }
                                     ?.let { "$it ${reminder.doseUnit}" },

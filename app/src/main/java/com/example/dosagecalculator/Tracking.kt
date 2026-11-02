@@ -53,7 +53,9 @@ data class ReminderRecord(
     val doseAmount: String = "",
     val doseUnit: String = DOSE_UNITS[0],
     val cycleWeeks: Double? = null,
-    val presetName: String? = null
+    val presetName: String? = null,
+    /** Days after the first dose in each repeating week. Empty means evenly spaced doses. */
+    val weekOffsets: List<Int> = emptyList()
 )
 
 /** The injection being added or edited. It's held in the ViewModel so it survives rotation. */
@@ -225,6 +227,7 @@ internal fun ReminderRecord.toJson(): JSONObject = JSONObject()
     .apply {
         cycleWeeks?.let { put("cycleWeeks", it) }
         presetName?.let { put("presetName", it) }
+        if (weekOffsets.isNotEmpty()) put("weekOffsets", JSONArray(weekOffsets))
     }
 
 internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
@@ -236,7 +239,10 @@ internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
     doseAmount = obj.optString("doseAmount", ""),
     doseUnit = obj.optString("doseUnit", DOSE_UNITS[0]),
     cycleWeeks = if (obj.has("cycleWeeks")) obj.getDouble("cycleWeeks") else null,
-    presetName = if (obj.has("presetName")) obj.getString("presetName") else null
+    presetName = if (obj.has("presetName")) obj.getString("presetName") else null,
+    weekOffsets = obj.optJSONArray("weekOffsets")?.let { array ->
+        (0 until array.length()).map(array::getInt)
+    }.orEmpty()
 )
 
 internal fun <T> parseJsonList(json: String?, parse: (JSONObject) -> T): Loaded<T> {

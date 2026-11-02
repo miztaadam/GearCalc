@@ -20,6 +20,8 @@ data class ScheduledDose(
 
 data class CycleProgress(val taken: Int, val missed: Int, val total: Int)
 
+data class CycleStart(val startMillis: Long, val weekOffsets: List<Int>)
+
 data class VialForecast(
     val dosesLeft: Int,
     val weeksLeft: Double?,
@@ -110,7 +112,41 @@ fun ReminderRecord.syncedWith(preset: SavedCycleDto): ReminderRecord {
         cycleWeeks = (parsePositive(preset.lengthWeeks) as? DecimalInput.Valid)?.value,
         doseAmount = dose?.doseAmount ?: doseAmount,
         doseUnit = dose?.doseUnit ?: doseUnit,
-        presetName = preset.cycleName
+        presetName = preset.cycleName,
+        weekOffsets = weekOffsets.takeIf { it.size.toDouble() == frequency.pinsPerWeek }.orEmpty()
+    )
+}
+
+/** How many fixed weekdays a schedule can use. Other schedules drift across the week. */
+fun fixedWeekdayCount(frequency: FrequencyOption): Int = when (frequency.pinsPerWeek) {
+    1.0 -> 1
+    2.0 -> 2
+    else -> 0
+}
+
+/** Three days on, as evenly as a week allows: Monday pairs with Thursday. */
+fun pairedWeekday(firstWeekday: Int): Int = (firstWeekday - 1 + 3) % 7 + 1
+
+/**
+ * The first chosen weekday on or after the start day, plus the gaps to the others. A time already
+ * gone today is skipped, so the first dose still lands on a day the user chose.
+ */
+fun cycleStart(
+    dayMillis: Long,
+    hour: Int,
+    minute: Int,
+    weekdays: List<Int>,
+    now: Long,
+    timeZone: TimeZone = TimeZone.getDefault()
+): CycleStart {
+    val earliest = firstReminderTime(dayMillis, hour, minute, now, timeZone)
+    if (weekdays.isEmpty()) return CycleStart(earliest, emptyList())
+    val earliestWeekday = Calendar.getInstance(timeZone).apply { timeInMillis = earliest }
+        .get(Calendar.DAY_OF_WEEK)
+    val daysAway = weekdays.map { (it - earliestWeekday + 7) % 7 }.distinct().sorted()
+    return CycleStart(
+        startMillis = addDays(earliest, daysAway.first(), timeZone),
+        weekOffsets = daysAway.map { it - daysAway.first() }
     )
 }
 
@@ -148,11 +184,23 @@ fun scheduledDoses(
     val doses = mutableListOf<ScheduledDose>()
     var index = 0
     while (limit == null || index < limit) {
-        val atMillis = occurrenceAt(reminder.startMillis, pinsPerWeek, index, timeZone)
+        val atMillis = occurrenceAt(
+            reminder.startMillis,
+            pinsPerWeek,
+            index,
+            timeZone,
+            reminder.weekOffsets
+        )
         if (atMillis >= rangeEnd) break
         if (atMillis >= rangeStart) {
             val windowStart = startOfDay(atMillis, timeZone)
-            val nextAt = occurrenceAt(reminder.startMillis, pinsPerWeek, index + 1, timeZone)
+            val nextAt = occurrenceAt(
+                reminder.startMillis,
+                pinsPerWeek,
+                index + 1,
+                timeZone,
+                reminder.weekOffsets
+            )
             val windowEnd = startOfDay(nextAt, timeZone)
             val status = when {
                 takenTimes.any { it in windowStart until windowEnd } -> DoseStatus.TAKEN

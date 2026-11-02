@@ -408,18 +408,26 @@ fun SavedPeptideDto.lastsLabel(): String? {
 // ────────────────────────────────────────────────
 
 /** Spreads doses over whole days, so twice weekly lands on days 0, 3, 7, 10, 14 rather than drifting by 12 hours. */
-fun occurrenceDayOffset(index: Int, pinsPerWeek: Double): Int =
+fun occurrenceDayOffset(
+    index: Int,
+    pinsPerWeek: Double,
+    weekOffsets: List<Int> = emptyList()
+): Int = if (weekOffsets.isEmpty()) {
     floor(index * 7.0 / pinsPerWeek + EPSILON).toInt()
+} else {
+    index / weekOffsets.size * 7 + weekOffsets[index % weekOffsets.size]
+}
 
 /** Steps in calendar days so the clock time survives DST. */
 fun occurrenceAt(
     startMillis: Long,
     pinsPerWeek: Double,
     index: Int,
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZone.getDefault(),
+    weekOffsets: List<Int> = emptyList()
 ): Long = Calendar.getInstance(timeZone).apply {
     timeInMillis = startMillis
-    add(Calendar.DAY_OF_YEAR, occurrenceDayOffset(index, pinsPerWeek))
+    add(Calendar.DAY_OF_YEAR, occurrenceDayOffset(index, pinsPerWeek, weekOffsets))
 }.timeInMillis
 
 /** The first occurrence strictly after [afterMillis], or null once [maxOccurrences] have passed. */
@@ -428,11 +436,12 @@ fun nextOccurrence(
     pinsPerWeek: Double,
     afterMillis: Long,
     timeZone: TimeZone = TimeZone.getDefault(),
-    maxOccurrences: Int? = null
+    maxOccurrences: Int? = null,
+    weekOffsets: List<Int> = emptyList()
 ): Long? {
     var index = 0
     while (maxOccurrences == null || index < maxOccurrences) {
-        val atMillis = occurrenceAt(startMillis, pinsPerWeek, index, timeZone)
+        val atMillis = occurrenceAt(startMillis, pinsPerWeek, index, timeZone, weekOffsets)
         if (atMillis > afterMillis) return atMillis
         index++
     }

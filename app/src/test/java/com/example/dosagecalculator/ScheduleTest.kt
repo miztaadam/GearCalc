@@ -323,6 +323,89 @@ class ScheduleTest {
         assertEquals(linked, reminderFromJson(JSONObject(linked.toJson().toString())))
     }
 
+    // March 2026 starts on a Sunday, so the 2nd is a Monday and the 5th a Thursday.
+    private val monday = Calendar.MONDAY
+    private val thursday = Calendar.THURSDAY
+    private val saturday = Calendar.SATURDAY
+
+    @Test
+    fun firstDayAutofillsThreeDaysLater() {
+        assertEquals(thursday, pairedWeekday(monday))
+        assertEquals(Calendar.WEDNESDAY, pairedWeekday(Calendar.SUNDAY))
+        assertEquals(Calendar.TUESDAY, pairedWeekday(saturday))
+    }
+
+    @Test
+    fun cycleStartsOnTheFirstChosenDayFromTheStartDate() {
+        val start = cycleStart(at(2, 0), 9, 0, listOf(monday, thursday), at(1), utc)
+        assertEquals(at(2), start.startMillis)
+        assertEquals(listOf(0, 3), start.weekOffsets)
+
+        val midWeek = cycleStart(at(4, 0), 9, 0, listOf(monday, thursday), at(1), utc)
+        assertEquals(at(5), midWeek.startMillis)
+        assertEquals(listOf(0, 4), midWeek.weekOffsets)
+    }
+
+    @Test
+    fun timeAlreadyPassedTodayMovesToTheNextChosenDay() {
+        val start = cycleStart(at(2, 0), 9, 0, listOf(monday, thursday), at(2, 12), utc)
+        assertEquals(at(5), start.startMillis)
+    }
+
+    @Test
+    fun chosenDaysRepeatEveryWeek() {
+        val reminder = ReminderRecord(
+            "r", "Bulk", twiceWeekly, at(2), true,
+            cycleWeeks = 2.0,
+            weekOffsets = listOf(0, 3)
+        )
+        val doses = scheduledDoses(reminder, emptyList(), at(1, 0), at(31, 0), at(1), utc)
+        assertEquals(listOf(at(2), at(5), at(9), at(12)), doses.map { it.atMillis })
+    }
+
+    @Test
+    fun secondDayEarlierInTheWeekStillSpacesCorrectly() {
+        val start = cycleStart(at(4, 0), 9, 0, listOf(saturday, monday), at(1), utc)
+        assertEquals(at(7), start.startMillis)
+        assertEquals(listOf(0, 2), start.weekOffsets)
+        val days = (0..3).map { occurrenceAt(start.startMillis, 2.0, it, utc, start.weekOffsets) }
+        assertEquals(listOf(at(7), at(9), at(14), at(16)), days)
+    }
+
+    @Test
+    fun remindersFollowChosenDaysAndStopAtTheEnd() {
+        val offsets = listOf(0, 3)
+        assertEquals(
+            at(5),
+            nextOccurrence(at(2), 2.0, at(3), utc, maxOccurrences = 4, weekOffsets = offsets)
+        )
+        assertNull(nextOccurrence(at(2), 2.0, at(12), utc, maxOccurrences = 4, weekOffsets = offsets))
+    }
+
+    @Test
+    fun onlyOnceAndTwiceWeeklyUseFixedDays() {
+        assertEquals(listOf(1, 2, 0, 0, 0), FREQUENCY_OPTIONS.map(::fixedWeekdayCount))
+    }
+
+    @Test
+    fun changingThePresetsFrequencyDropsChosenDaysThatNoLongerFit() {
+        val linked = ReminderRecord(
+            "r", "", "", at(2), true,
+            weekOffsets = listOf(0, 3)
+        ).syncedWith(bulkPreset)
+        assertEquals(listOf(0, 3), linked.weekOffsets)
+        val daily = linked.syncedWith(bulkPreset.copy(frequencyLabel = this.daily))
+        assertTrue(daily.weekOffsets.isEmpty())
+    }
+
+    @Test
+    fun chosenDaysSurviveJsonAndOldRemindersStillLoad() {
+        val reminder = ReminderRecord("r", "Bulk", twiceWeekly, 5L, true, weekOffsets = listOf(0, 3))
+        assertEquals(reminder, reminderFromJson(JSONObject(reminder.toJson().toString())))
+        val evenlySpaced = reminder.copy(weekOffsets = emptyList())
+        assertTrue(reminderFromJson(JSONObject(evenlySpaced.toJson().toString())).weekOffsets.isEmpty())
+    }
+
     @Test
     fun trimmedNumbersDropOnlyTrailingZeros() {
         assertEquals("150", trimNumber(150.0))

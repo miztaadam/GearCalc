@@ -34,7 +34,8 @@ object ReminderScheduler {
                 reminder.startMillis,
                 frequency.pinsPerWeek,
                 System.currentTimeMillis(),
-                maxOccurrences = reminder.totalDoses()
+                maxOccurrences = reminder.totalDoses(),
+                weekOffsets = reminder.weekOffsets
             )
         } else {
             null
