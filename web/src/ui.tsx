@@ -542,10 +542,13 @@ export function SyringeGraphic({
   syringe,
   segments,
   markMl,
+  compact,
 }: {
   syringe: SyringeOption
   segments: SyringeSegment[]
   markMl?: number | null
+  /** A slimmer barrel, for the bar pinned to the bottom of a phone screen. */
+  compact?: boolean
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const animated = useSpring(segments.map((s) => s.volumeMl))
@@ -553,9 +556,10 @@ export function SyringeGraphic({
   const needleEnd = 18
   const barrelStart = 28
   const barrelEnd = 320
-  const top = 13
-  const h = 22
+  const top = compact ? 10 : 13
+  const h = compact ? 15 : 22
   const mid = top + h / 2
+  const tick = compact ? 0.72 : 1
   const pxPerMl = (barrelEnd - barrelStart) / syringe.capacityMl
   const totalMl = segments.reduce((s, x) => s + x.volumeMl, 0)
   const isOver = totalMl > syringe.capacityMl + EPSILON
@@ -586,10 +590,10 @@ export function SyringeGraphic({
     const x = barrelStart + ml * pxPerMl
     const major = t % perMajor === 0
     const half = !major && perMajor % 2 === 0 && t % (perMajor / 2) === 0
-    tickLines.push(<line key={t} x1={x} y1={top + h} x2={x} y2={top + h - (major ? 9 : half ? 6.5 : 4)} strokeWidth={major ? 1.1 : 0.8} />)
+    tickLines.push(<line key={t} x1={x} y1={top + h} x2={x} y2={top + h - (major ? 9 : half ? 6.5 : 4) * tick} strokeWidth={major ? 1.1 : 0.8} />)
     if (major)
       labels.push(
-        <text key={t} x={x} y={top + h + 13} textAnchor="middle" className="syringe-label">
+        <text key={t} x={x} y={top + h + (compact ? 11.5 : 13)} textAnchor="middle" className="syringe-label">
           {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
         </text>,
       )
@@ -598,7 +602,7 @@ export function SyringeGraphic({
   return (
     <svg
       className={`syringe ${isOver ? 'over' : ''}`}
-      viewBox={`0 0 ${W} 52`}
+      viewBox={`0 0 ${W} ${top + h + (compact ? 14 : 17)}`}
       role="img"
       aria-label={`Syringe filled to ${formatVolume(totalMl, syringe)} of ${syringe.label}${isOver ? ', over capacity' : ''}`}
     >
@@ -638,7 +642,7 @@ export function SyringeGraphic({
 
       {/* needle and hub */}
       <line x1={1} y1={mid} x2={needleEnd} y2={mid} stroke="var(--glass-edge)" strokeWidth={1.2} strokeLinecap="round" />
-      <path d={`M${needleEnd} ${mid - 3} L${barrelStart} ${mid - 6.5} V${mid + 6.5} L${needleEnd} ${mid + 3} Z`} fill={`url(#${uid}-rod)`} />
+      <path d={`M${needleEnd} ${mid - 3} L${barrelStart} ${mid - h * 0.3} V${mid + h * 0.3} L${needleEnd} ${mid + 3} Z`} fill={`url(#${uid}-rod)`} />
 
       {/* plunger rod and thumb rest */}
       <rect x={stopper + 6} y={mid - 3} width={W - 6 - (stopper + 6)} height={6} rx={1.5} fill={`url(#${uid}-rod)`} />
@@ -677,9 +681,9 @@ export function SyringeGraphic({
         <line x1={stopper + 4.7} y1={top} x2={stopper + 4.7} y2={top + h} stroke="#000" strokeOpacity="0.4" strokeWidth={0.8} />
       </g>
       {labels}
-      <line x1={barrelStart + 6} y1={top + 3} x2={barrelEnd - 6} y2={top + 3} stroke="#fff" strokeOpacity="0.3" strokeWidth={1.4} strokeLinecap="round" />
+      <line x1={barrelStart + 6} y1={top + (compact ? 2.4 : 3)} x2={barrelEnd - 6} y2={top + (compact ? 2.4 : 3)} stroke="#fff" strokeOpacity="0.3" strokeWidth={1.4} strokeLinecap="round" />
       <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} fill="none" stroke={edge} strokeWidth={1.2} />
-      <rect x={barrelEnd} y={top - 5} width={4} height={h + 10} rx={1.5} fill={edge} />
+      <rect x={barrelEnd} y={top - (compact ? 3 : 5)} width={4} height={h + (compact ? 6 : 10)} rx={1.5} fill={edge} />
 
       {/* nearest printed mark */}
       {markMl != null && !isOver && (
@@ -744,20 +748,36 @@ export function AnimatedNumber({ value, digits }: { value: number; digits: numbe
 }
 
 /** The pull-to number counts to each new reading in step with the syringe. */
-function Readout({ ml, syringe }: { ml: number; syringe: SyringeOption }) {
-  const [shown] = useTween([ml])
-  return syringe.isU100 ? (
-    <>
-      <span className="readout-num">{fixed(shown * 100, 1)}</span>
-      <span className="readout-unit">u</span>
-      <span className="readout-alt">{fixed(shown, 3)} mL</span>
-    </>
-  ) : (
-    <>
-      <span className="readout-num">{fixed(shown, 3)}</span>
-      <span className="readout-unit">mL</span>
-    </>
+function Readout({ reading, syringe }: { reading: SyringeReading; syringe: SyringeOption }) {
+  const [shown] = useTween([reading.exactMl])
+  return (
+    <div className="grow readout" aria-hidden="true">
+      <div className="result-volume">
+        <span className="readout-num">{syringe.isU100 ? fixed(shown * 100, 1) : fixed(shown, 3)}</span>
+        <span className="readout-unit">{syringe.isU100 ? 'u' : 'mL'}</span>
+      </div>
+      <div className="result-meta">
+        <span className="readout-alt">{syringe.isU100 ? `${fixed(shown, 3)} mL` : 'Pull to this'}</span>
+        <span className="muted small ellipsis">
+          <span className="mark-key" />
+          <span className="wide-only">nearest </span>mark {formatMark(reading.markMl, syringe)}
+        </span>
+      </div>
+    </div>
   )
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(query).matches)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const list = window.matchMedia(query)
+    const update = () => setMatches(list.matches)
+    update()
+    list.addEventListener('change', update)
+    return () => list.removeEventListener('change', update)
+  }, [query])
+  return matches
 }
 
 // ────────────────────────────────────────────────
@@ -778,6 +798,8 @@ export function ResultBar({
   problems: string[]
   onLogDose: () => void
 }) {
+  // Wide screens have a standing panel with room for the full-height syringe.
+  const compact = !useMediaQuery('(min-width: 1040px)')
   return (
     <div className={`result-bar ${reading === null ? 'blocked' : ''}`}>
       <p className="sr-only" aria-live="polite">
@@ -787,7 +809,7 @@ export function ResultBar({
       </p>
       {reading === null ? (
         <>
-          <SyringeGraphic syringe={syringe} segments={[]} />
+          <SyringeGraphic syringe={syringe} segments={[]} compact={compact} />
           <div className="result-blocked" aria-hidden="true">
             <strong>Can't calculate yet</strong>
             <p className="small ellipsis">
@@ -798,16 +820,9 @@ export function ResultBar({
         </>
       ) : (
         <>
-          <SyringeGraphic syringe={syringe} segments={segments} markMl={reading.markMl} />
-          <div className="row center gap12 result-row">
-            <div className="grow" aria-hidden="true">
-              <div className="result-volume">
-                <Readout ml={reading.exactMl} syringe={syringe} />
-              </div>
-              <div className="muted small">
-                Pull to this <span className="mark-key" /> nearest mark {formatMark(reading.markMl, syringe)}
-              </div>
-            </div>
+          <SyringeGraphic syringe={syringe} segments={segments} markMl={reading.markMl} compact={compact} />
+          <div className="row center gap10 result-row">
+            <Readout reading={reading} syringe={syringe} />
             <button className="btn filled log-btn" onClick={onLogDose}>
               Log Dose
             </button>
