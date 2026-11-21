@@ -582,7 +582,6 @@ hr {
 
 .empty-art .syringe {
   width: 250px;
-  max-height: none;
 }
 
 .empty-art .vial {
@@ -1032,19 +1031,19 @@ hr {
 
 /* ── Result panel ──────────────────────────── */
 
+/* On a phone this bar is pinned over the form, so it stays short: a slim syringe, then one row
+   with the reading, its details and the button. */
 .result-bar {
   position: sticky;
   bottom: 0;
   z-index: 3;
   margin: 0 8px 8px;
-  border-radius: 22px;
-  padding: 12px 16px;
+  border-radius: 20px;
+  padding: 8px 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  background: color-mix(in srgb, var(--surface-hi) 95%, transparent);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  gap: 2px;
+  background: var(--surface-hi);
   box-shadow: inset 0 1px 0 var(--edge-light), 0 18px 40px -12px rgb(0 0 0 / 0.55);
 }
 
@@ -1070,10 +1069,16 @@ hr {
   }
 }
 
+.readout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .result-volume {
   display: flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
   font-family: var(--font-readout);
   font-weight: 600;
   line-height: 1;
@@ -1081,38 +1086,57 @@ hr {
 }
 
 .readout-num {
-  font-size: 42px;
+  font-size: 34px;
   letter-spacing: 0.005em;
   color: var(--primary);
   text-shadow: 0 0 26px var(--glow);
 }
 
 .readout-unit {
-  font-size: 22px;
+  font-size: 18px;
   color: var(--primary);
 }
 
+.result-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
 .readout-alt {
-  margin-left: 8px;
-  font-size: 18px;
+  font-family: var(--font-readout);
+  font-size: 16px;
   font-weight: 500;
   color: var(--on-surface-variant);
+  white-space: nowrap;
 }
 
 .mark-key {
   display: inline-block;
   width: 0;
   height: 0;
-  margin: 0 3px 1px 5px;
+  margin: 0 5px 1px 0;
   border: 4px solid transparent;
   border-top: 6px solid var(--on-surface);
   border-bottom: 0;
 }
 
+.log-btn {
+  min-height: 40px;
+  padding: 0 16px;
+}
+
+@media (max-width: 379px) {
+  .wide-only {
+    display: none;
+  }
+}
+
 .syringe {
   width: 100%;
   height: auto;
-  max-height: 66px;
   display: block;
   overflow: visible;
 }
@@ -1869,14 +1893,15 @@ progress::-moz-progress-bar {
     border-radius: 26px;
   }
 
-  .result-bar .syringe {
-    max-height: none;
-  }
-
   .result-bar .result-row {
     flex-direction: column;
     align-items: stretch;
     gap: 18px;
+  }
+
+  .readout {
+    align-items: flex-end;
+    gap: 14px;
   }
 
   .readout-num {
@@ -1885,6 +1910,10 @@ progress::-moz-progress-bar {
 
   .readout-unit {
     font-size: 32px;
+  }
+
+  .result-meta {
+    padding-bottom: 8px;
   }
 
   .readout-alt {
