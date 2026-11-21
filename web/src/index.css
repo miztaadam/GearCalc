@@ -7,29 +7,29 @@
   --outline: #2d4252;
   --on-surface: #e7eef3;
   --on-surface-variant: #8d9eab;
-  --primary: #f2b449;
-  --primary-hi: #ffd27f;
-  --on-primary: #2b1a00;
-  --primary-container: #3b2a12;
-  --on-primary-container: #ffdca3;
+  --primary: #00e5ff;
+  --primary-hi: #8cf3ff;
+  --on-primary: #00363d;
+  --primary-container: #004f58;
+  --on-primary-container: #b3f4ff;
   --error: #ff8e85;
   --taken: #4fd1a1;
   --due: #ff9a6b;
   --scrim: rgb(4 9 13 / 0.6);
   --snack: #e7eef3;
   --on-snack: #13202a;
-  --snack-action: #8a5200;
+  --snack-action: #00626e;
   --edge-light: rgb(255 255 255 / 0.06);
   --shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 10px 30px -12px rgb(0 0 0 / 0.6);
-  --glow: rgb(242 180 73 / 0.35);
+  --glow: rgb(0 229 255 / 0.35);
   --glass: #2a3e4d;
   --glass-edge: #9fb3c2;
   --glass-tick: #c7d5df;
   --rod-hi: #6f8494;
   --rod-lo: #3c4f5d;
   --rubber: #232a30;
-  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(242 180 73 / 0.07), transparent 60%),
-    radial-gradient(80% 50% at 100% 110%, rgb(92 200 255 / 0.05), transparent 60%);
+  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(0 229 255 / 0.06), transparent 60%),
+    radial-gradient(80% 50% at 100% 110%, rgb(168 85 247 / 0.05), transparent 60%);
   --grid-dot: rgb(255 255 255 / 0.035);
   --hairline: rgb(255 255 255 / 0.07);
   color-scheme: dark;
@@ -43,28 +43,28 @@
   --outline: #b9c5ce;
   --on-surface: #13202a;
   --on-surface-variant: #4b5b67;
-  --primary: #9a5800;
-  --primary-hi: #b86c00;
+  --primary: #00626e;
+  --primary-hi: #007d8c;
   --on-primary: #ffffff;
-  --primary-container: #ffe3b8;
-  --on-primary-container: #2e1a00;
+  --primary-container: #b3ecf5;
+  --on-primary-container: #001f24;
   --error: #b3261e;
   --taken: #0b8a5e;
   --due: #c2410c;
   --scrim: rgb(13 22 30 / 0.35);
   --snack: #1d2d39;
   --on-snack: #e7eef3;
-  --snack-action: #f2b449;
+  --snack-action: #00e5ff;
   --edge-light: rgb(255 255 255 / 0.9);
   --shadow: 0 1px 2px rgb(19 32 42 / 0.06), 0 10px 28px -14px rgb(19 32 42 / 0.25);
-  --glow: rgb(154 88 0 / 0.22);
+  --glow: rgb(0 98 110 / 0.22);
   --glass: #f4f8fb;
   --glass-edge: #6b7f8e;
   --glass-tick: #5b6e7c;
   --rod-hi: #c9d4dc;
   --rod-lo: #93a4b1;
   --rubber: #2a3238;
-  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(242 180 73 / 0.14), transparent 60%);
+  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(0 229 255 / 0.1), transparent 60%);
   --grid-dot: rgb(19 32 42 / 0.05);
   --hairline: rgb(19 32 42 / 0.09);
   color-scheme: light;
@@ -700,7 +700,7 @@ hr {
   opacity: 0.7;
 }
 
-/* Secondary actions stay neutral so the one amber button on a screen is the main thing to do. */
+/* Secondary actions stay neutral so the one accent button on a screen is the main thing to do. */
 .btn.outlined {
   border-color: var(--outline);
   color: var(--on-surface);
