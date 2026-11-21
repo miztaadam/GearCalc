@@ -6,6 +6,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react'
 import {
@@ -51,6 +52,45 @@ export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => 
     <path d={PATHS[name]} />
   </svg>
 )
+
+// ────────────────────────────────────────────────
+// Motion
+// ────────────────────────────────────────────────
+
+const reducedMotion = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * Eases each number from where it is now to its new target. On first render it starts from zero,
+ * so the syringe fills when a calculator opens. Skipped entirely under reduced motion.
+ */
+export function useTween(targets: number[], duration = 650): number[] {
+  const [values, setValues] = useState<number[]>(() => (reducedMotion() ? targets : targets.map(() => 0)))
+  const current = useRef(values)
+  const key = targets.join('|')
+  useEffect(() => {
+    if (reducedMotion()) {
+      current.current = targets
+      setValues(targets)
+      return
+    }
+    const origin = targets.map((_, i) => current.current[i] ?? 0)
+    const start = performance.now()
+    let frame = 0
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration)
+      const eased = 1 - Math.pow(1 - t, 4)
+      const next = targets.map((v, i) => origin[i] + (v - origin[i]) * eased)
+      current.current = next
+      setValues(next)
+      if (t < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, duration])
+  return values
+}
 
 // ────────────────────────────────────────────────
 // Messages (snackbar with Undo)
@@ -279,7 +319,13 @@ export function Segmented<T extends string>({
   label: string
 }) {
   return (
-    <div className="segmented" role="tablist" aria-label={label}>
+    <div
+      className="segmented"
+      role="tablist"
+      aria-label={label}
+      style={{ '--count': options.length, '--index': Math.max(0, options.findIndex((o) => o.value === value)) } as CSSProperties}
+    >
+      <span className="seg-thumb" aria-hidden="true" />
       {options.map((o) => (
         <button
           key={o.value}
@@ -288,7 +334,6 @@ export function Segmented<T extends string>({
           className={o.value === value ? 'selected' : ''}
           onClick={() => onChange(o.value)}
         >
-          {o.value === value && <Icon name="check" size={16} />}
           {o.label}
         </button>
       ))}
@@ -408,60 +453,118 @@ export interface SyringeSegment {
   color: string
 }
 
-/** The syringe to scale, with the needle on the left and each compound in its own colour. */
+/**
+ * The syringe to scale, needle on the left, each compound in its own colour. The liquid and plunger
+ * ease to each new reading so a change in the inputs is visible as a change in the draw.
+ */
 export function SyringeGraphic({ syringe, segments }: { syringe: SyringeOption; segments: SyringeSegment[] }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const animated = useTween(segments.map((s) => s.volumeMl))
   const W = 360
-  const needle = 18
-  const plunger = 24
-  const top = 2
-  const h = 18
+  const needleEnd = 16
+  const barrelStart = 26
+  const barrelEnd = 318
+  const top = 7
+  const h = 22
   const mid = top + h / 2
-  const barrelEnd = W - plunger
-  const pxPerMl = (barrelEnd - needle) / syringe.capacityMl
+  const pxPerMl = (barrelEnd - barrelStart) / syringe.capacityMl
   const totalMl = segments.reduce((s, x) => s + x.volumeMl, 0)
   const isOver = totalMl > syringe.capacityMl + EPSILON
-  const edge = isOver ? 'var(--error)' : 'var(--on-surface-variant)'
+  const edge = isOver ? 'var(--error)' : 'var(--glass-edge)'
 
-  let fillX = needle
+  let fillX = barrelStart
   let spaceLeft = syringe.capacityMl
   const rects = segments.map((s, i) => {
-    const shown = Math.max(0, Math.min(s.volumeMl, spaceLeft))
+    const shown = Math.max(0, Math.min(animated[i] ?? 0, spaceLeft))
     const width = shown * pxPerMl
-    const r = <rect key={i} x={fillX} y={top} width={width} height={h} fill={s.color} />
+    const r = <rect key={i} x={fillX} y={top} width={width + 0.5} height={h} fill={s.color} />
     fillX += width
     spaceLeft -= shown
     return r
   })
+  const stopper = Math.min(fillX, barrelEnd - 7)
 
-  const tickCount = Math.floor(syringe.capacityMl / syringe.majorMarkMl + EPSILON)
+  const minor = syringe.majorMarkMl / 2
+  const tickCount = Math.floor(syringe.capacityMl / minor + EPSILON)
   const ticks = Array.from({ length: tickCount + 1 }, (_, t) => {
-    const ml = t * syringe.majorMarkMl
-    const x = needle + ml * pxPerMl
+    const ml = t * minor
+    const major = t % 2 === 0
+    const x = barrelStart + ml * pxPerMl
     return (
       <g key={t}>
-        <line x1={x} y1={top + h} x2={x} y2={top + h + 4} stroke="var(--on-surface-variant)" strokeWidth={1.5} />
-        <text x={x} y={top + h + 14} textAnchor="middle" fontSize={10} fill="var(--on-surface-variant)">
-          {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
-        </text>
+        <line x1={x} y1={top + h} x2={x} y2={top + h - (major ? 7 : 4)} stroke="var(--glass-tick)" strokeWidth={1} />
+        {major && (
+          <text x={x} y={top + h + 13} textAnchor="middle" className="syringe-label">
+            {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
+          </text>
+        )}
       </g>
     )
   })
 
   return (
     <svg
-      className="syringe"
-      viewBox={`0 0 ${W} 40`}
+      className={`syringe ${isOver ? 'over' : ''}`}
+      viewBox={`0 0 ${W} 46`}
       role="img"
       aria-label={`Syringe filled to ${formatVolume(totalMl, syringe)} of ${syringe.label}${isOver ? ', over capacity' : ''}`}
     >
-      {rects}
-      <line x1={0} y1={mid} x2={needle} y2={mid} stroke={edge} strokeWidth={1.5} />
-      <line x1={fillX} y1={mid} x2={W} y2={mid} stroke={edge} strokeWidth={3} />
-      <line x1={fillX} y1={top} x2={fillX} y2={top + h} stroke={edge} strokeWidth={3.75} />
-      <rect x={needle} y={top} width={barrelEnd - needle} height={h} rx={3} fill="none" stroke={edge} strokeWidth={1.5} />
+      <defs>
+        <clipPath id={`${uid}-bore`}>
+          <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} />
+        </clipPath>
+        <linearGradient id={`${uid}-shade`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.45" />
+          <stop offset="0.35" stopColor="#fff" stopOpacity="0.05" />
+          <stop offset="0.75" stopColor="#000" stopOpacity="0.05" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.35" />
+        </linearGradient>
+        <linearGradient id={`${uid}-glass`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--glass)" stopOpacity="0.9" />
+          <stop offset="1" stopColor="var(--glass)" stopOpacity="0.35" />
+        </linearGradient>
+        <linearGradient id={`${uid}-rod`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="var(--rod-hi)" />
+          <stop offset="1" stopColor="var(--rod-lo)" />
+        </linearGradient>
+        <filter id={`${uid}-glow`} x="-20%" y="-100%" width="140%" height="300%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+      </defs>
+
+      {/* needle and hub */}
+      <line x1={1} y1={mid} x2={needleEnd} y2={mid} stroke="var(--glass-edge)" strokeWidth={1.2} strokeLinecap="round" />
+      <path d={`M${needleEnd} ${mid - 3.5} L${barrelStart} ${mid - 6} L${barrelStart} ${mid + 6} L${needleEnd} ${mid + 3.5} Z`} fill="var(--rod-lo)" />
+
+      {/* plunger rod and thumb rest */}
+      <rect x={stopper + 6} y={mid - 3} width={W - 6 - (stopper + 6)} height={6} rx={1.5} fill={`url(#${uid}-rod)`} />
+      <rect x={W - 6} y={top - 3} width={5} height={h + 6} rx={2} fill={`url(#${uid}-rod)`} />
+
+      {/* soft glow from the liquid */}
+      <g filter={`url(#${uid}-glow)`} opacity="0.55">{rects}</g>
+
+      {/* glass barrel */}
+      <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} fill={`url(#${uid}-glass)`} />
+      <g clipPath={`url(#${uid}-bore)`}>
+        {rects}
+        <rect x={barrelStart} y={top} width={Math.max(0, fillX - barrelStart)} height={h} fill={`url(#${uid}-shade)`} />
+        <rect x={stopper} y={top} width={7} height={h} rx={1.5} fill="var(--rubber)" />
+        <line x1={stopper + 2.3} y1={top} x2={stopper + 2.3} y2={top + h} stroke="#000" strokeOpacity="0.35" strokeWidth={0.8} />
+        <line x1={stopper + 4.7} y1={top} x2={stopper + 4.7} y2={top + h} stroke="#000" strokeOpacity="0.35" strokeWidth={0.8} />
+      </g>
       {ticks}
+      <line x1={barrelStart + 6} y1={top + 3} x2={barrelEnd - 6} y2={top + 3} stroke="#fff" strokeOpacity="0.28" strokeWidth={1.4} strokeLinecap="round" />
+      <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} fill="none" stroke={edge} strokeWidth={1.2} />
+      {/* finger flange */}
+      <rect x={barrelEnd} y={top - 5} width={4} height={h + 10} rx={1.5} fill={edge} />
     </svg>
   )
+}
+
+/** The pull-to number counts to each new reading in step with the syringe. */
+function AnimatedVolume({ ml, syringe }: { ml: number; syringe: SyringeOption }) {
+  const [shown] = useTween([ml])
+  return <>{formatVolume(shown, syringe)}</>
 }
 
 // ────────────────────────────────────────────────
@@ -483,24 +586,31 @@ export function ResultBar({
   onLogDose: () => void
 }) {
   return (
-    <div className="result-bar" aria-live="polite">
+    <div className={`result-bar ${reading === null ? 'blocked' : ''}`}>
+      <p className="sr-only" aria-live="polite">
+        {reading === null
+          ? `Can't calculate yet. ${problems[0] ?? ''}`
+          : `Pull to ${formatVolume(reading.exactMl, syringe)}, nearest mark ${formatMark(reading.markMl, syringe)}`}
+      </p>
       {reading === null ? (
-        <>
-          <strong className="error-text">Can't calculate yet</strong>
-          <p className="error-text small ellipsis">
+        <div className="result-blocked" aria-hidden="true">
+          <strong>Can't calculate yet</strong>
+          <p className="small ellipsis">
             {problems[0] ?? ''}
             {problems.length > 1 ? ` (+${problems.length - 1} more)` : ''}
           </p>
-        </>
+        </div>
       ) : (
         <>
           <SyringeGraphic syringe={syringe} segments={segments} />
           <div className="row center gap12">
-            <div className="grow">
-              <div className="result-volume">{formatVolume(reading.exactMl, syringe)}</div>
+            <div className="grow" aria-hidden="true">
+              <div className="result-volume">
+                <AnimatedVolume ml={reading.exactMl} syringe={syringe} />
+              </div>
               <div className="muted small">Pull to this • nearest mark {formatMark(reading.markMl, syringe)}</div>
             </div>
-            <button className="btn filled" onClick={onLogDose}>
+            <button className="btn filled log-btn" onClick={onLogDose}>
               Log Dose
             </button>
           </div>

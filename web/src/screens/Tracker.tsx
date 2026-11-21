@@ -619,7 +619,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
       {reminders.length === 0 && <p className="muted">Add a reminder to see scheduled doses here.</p>}
 
       {dueNow.length > 0 && (
-        <SectionCard title="DUE NOW">
+        <SectionCard title="Due now">
           {dueNow.map((d) => (
             <DoseRow key={`${d.reminderId}-${d.atMillis}`} dose={d} onLog={() => vm.startDraftForReminder(d.reminderId)} />
           ))}
@@ -627,7 +627,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
       )}
 
       {cycles.length > 0 && (
-        <SectionCard title="CYCLE PROGRESS">
+        <SectionCard title="Cycle progress">
           {cycles.map(({ r, p }) => (
             <div key={r.id} className="stack gap4">
               <div className="strong">{r.label}</div>
@@ -640,7 +640,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
         </SectionCard>
       )}
 
-      <SectionCard title="CALENDAR">
+      <SectionCard title="Calendar">
         <div className="row center between">
           <IconButton icon="left" label="Previous month" onClick={() => setMonthOffset(monthOffset - 1)} />
           <h3 className="month-title">
