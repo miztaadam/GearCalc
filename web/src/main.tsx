@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { MessagesProvider } from './ui'
 import { loadDarkMode, saveDarkMode } from './logic/storage'
+import { supportsViewTransitions, transition } from './motion'
 import '@fontsource-variable/instrument-sans/wght.css'
 import '@fontsource/barlow-condensed/latin-500.css'
 import '@fontsource/barlow-condensed/latin-600.css'
@@ -19,14 +20,24 @@ function Root() {
     <MessagesProvider>
       <App
         dark={dark}
-        onThemeToggle={() => {
-          setDark(!dark)
+        onThemeToggle={(x, y) => {
+          // The new theme spreads out from the button that was pressed.
+          transition(
+            'theme',
+            () => {
+              setDark(!dark)
+              document.documentElement.dataset.theme = !dark ? 'dark' : 'light'
+            },
+            { '--vt-x': `${x}px`, '--vt-y': `${y}px` },
+          )
           saveDarkMode(!dark)
         }}
       />
     </MessagesProvider>
   )
 }
+
+if (!supportsViewTransitions()) document.documentElement.classList.add('no-vt')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

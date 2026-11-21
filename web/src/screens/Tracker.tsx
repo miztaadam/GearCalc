@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import {
   DEFAULT_FREQUENCY,
+  DEFAULT_SYRINGE,
   EPSILON,
   FREQUENCY_OPTIONS,
   addDays,
@@ -40,11 +41,12 @@ import {
   type VialForecast,
   type VialRecord,
 } from '../logic/tracking'
-import type { Tracker } from '../state'
+import { colorAt, type Tracker } from '../state'
 import {
+  AnimatedNumber,
   DateField,
   DecimalField,
-  EmptyMessage,
+  EmptyState,
   Icon,
   IconButton,
   SectionCard,
@@ -52,8 +54,10 @@ import {
   Select,
   Sheet,
   Switch,
+  SyringeGraphic,
   TextField,
   TimeField,
+  VialGraphic,
   WarningText,
   formatDate,
   formatTime,
@@ -138,40 +142,48 @@ export function LogScreen({
 
 function HistoryList({ vm }: { vm: Tracker }) {
   const messages = useMessages()
-  if (vm.entries.length === 0) return <EmptyMessage>No injections logged yet.</EmptyMessage>
+  if (vm.entries.length === 0)
+    return (
+      <EmptyState art={<SyringeGraphic syringe={DEFAULT_SYRINGE} segments={[]} />} title="No injections logged yet">
+        <p className="muted">Log one here, or tap Log Dose on a calculator result and the details come prefilled.</p>
+      </EmptyState>
+    )
 
   const byDay = new Map<number, typeof vm.entries>()
   for (const e of vm.entries) {
     const day = startOfDay(e.takenAtMillis)
     byDay.set(day, [...(byDay.get(day) ?? []), e])
   }
+  const today = startOfDay(Date.now())
+  const dayLabel = (day: number) => (day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : formatDate(day))
 
   return (
-    <div className="history">
+    <div className="history section-in">
       {[...byDay.entries()].map(([day, entries]) => (
-        <div key={day}>
-          <h3 className="day-head">{formatDate(day)}</h3>
-          <ul className="list">
+        <section key={day} className="day-group">
+          <h3 className="day-head">{dayLabel(day)}</h3>
+          <ul className="list timeline">
             {entries.map((entry) => (
-              <li key={entry.id} className="list-item">
+              <li key={entry.id} className="list-item timeline-item">
+                <span className="timeline-time">{formatTime(entry.takenAtMillis)}</span>
                 <button className="list-main" onClick={() => vm.startEditing(entry)}>
-                  <span className="list-title">
-                    {entry.compound}: {entry.doseAmount} {entry.doseUnit}
-                  </span>
+                  <span className="list-title">{entry.compound}</span>
                   <span className="list-sub">
-                    {formatTime(entry.takenAtMillis)} • {entry.site}
+                    <span className="dose-tag">
+                      {entry.doseAmount} {entry.doseUnit}
+                    </span>
+                    {entry.site}
                   </span>
                 </button>
                 <IconButton
                   icon="delete"
-                  danger
                   label={`Delete ${entry.compound} entry`}
                   onClick={() => messages.offerUndo('Entry deleted', vm.deleteEntry(entry))}
                 />
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ))}
     </div>
   )
@@ -455,9 +467,14 @@ function CycleSheet({ vm, onClose }: { vm: Tracker; onClose: () => void }) {
 
 function ReminderList({ vm }: { vm: Tracker }) {
   const messages = useMessages()
-  if (vm.reminders.length === 0) return <EmptyMessage>No reminders yet. Add one to fill in the calendar.</EmptyMessage>
+  if (vm.reminders.length === 0)
+    return (
+      <EmptyState art={<Icon name="bell" size={44} />} title="No reminders yet">
+        <p className="muted">Add one, or start a cycle from a saved Oil Stack preset, and the calendar fills in.</p>
+      </EmptyState>
+    )
   return (
-    <ul className="list">
+    <ul className="list card list-card section-in">
       {vm.reminders.map((r) => (
         <li key={r.id} className="list-item">
           <div className="list-main static">
@@ -477,7 +494,6 @@ function ReminderList({ vm }: { vm: Tracker }) {
           <Switch checked={r.enabled} label={`${r.label} reminder on`} onChange={(on) => vm.setReminderEnabled(r, on)} />
           <IconButton
             icon="delete"
-            danger
             label={`Delete ${r.label} reminder`}
             onClick={() => messages.offerUndo('Reminder deleted', vm.deleteReminder(r))}
           />
@@ -583,8 +599,13 @@ function DoseRow({ dose, onLog }: { dose: ScheduledDose; onLog?: () => void }) {
 function DoseCalendar({ vm }: { vm: Tracker }) {
   const now = Date.now()
   const today = startOfDay(now)
-  const [monthOffset, setMonthOffset] = useState(0)
+  const [monthOffset, setMonthOffsetState] = useState(0)
+  const [monthDirection, setMonthDirection] = useState(0)
   const [selectedDay, setSelectedDay] = useState(today)
+  const setMonthOffset = (next: number) => {
+    setMonthDirection(Math.sign(next - monthOffset))
+    setMonthOffsetState(next)
+  }
 
   const reminders = vm.reminders.filter((r) => r.enabled)
   const entries = vm.entries
@@ -608,18 +629,18 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
     .filter((d) => d.status === 'DUE')
   const cycles = reminders.flatMap((r) => {
     const p = cycleProgress(r, entries, now)
-    return p ? [{ r, p }] : []
+    return p ? [{ r, p, doses: scheduledDoses(r, entries, -Infinity, Infinity, now) }] : []
   })
   const weeks = monthWeeks(month.getFullYear(), month.getMonth(), FIRST_DAY_OF_WEEK)
   const dayDoses = dosesByDay.get(selectedDay) ?? []
   const dayEntries = entriesByDay.get(selectedDay) ?? []
 
   return (
-    <div className="stack gap14 pad-bottom">
+    <div className="stack gap14 pad-bottom section-in">
       {reminders.length === 0 && <p className="muted">Add a reminder to see scheduled doses here.</p>}
 
       {dueNow.length > 0 && (
-        <SectionCard title="Due now">
+        <SectionCard title="Due now" className="due-card">
           {dueNow.map((d) => (
             <DoseRow key={`${d.reminderId}-${d.atMillis}`} dose={d} onLog={() => vm.startDraftForReminder(d.reminderId)} />
           ))}
@@ -628,13 +649,23 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
 
       {cycles.length > 0 && (
         <SectionCard title="Cycle progress">
-          {cycles.map(({ r, p }) => (
-            <div key={r.id} className="stack gap4">
-              <div className="strong">{r.label}</div>
-              <progress value={p.total > 0 ? p.taken / p.total : 0} max={1} aria-label={`${r.label} progress`} />
-              <div className="muted tiny">
-                {p.taken} of {p.total} doses{p.missed > 0 ? `, ${p.missed} missed` : ''}
+          {cycles.map(({ r, p, doses }) => (
+            <div key={r.id} className="stack gap6">
+              <div className="row center between">
+                <span className="strong">{r.label}</span>
+                <span className="cycle-count">
+                  <b>{p.taken}</b> of {p.total} doses{p.missed > 0 ? `, ${p.missed} missed` : ''}
+                </span>
               </div>
+              {doses.length > 0 && doses.length <= 120 ? (
+                <div className="dose-track" role="img" aria-label={`${r.label}: ${p.taken} of ${p.total} doses taken`}>
+                  {doses.map((d, i) => (
+                    <span key={i} className={`pip ${d.status.toLowerCase()}`} style={{ '--i': i } as CSSProperties} />
+                  ))}
+                </div>
+              ) : (
+                <progress value={p.total > 0 ? p.taken / p.total : 0} max={1} aria-label={`${r.label} progress`} />
+              )}
             </div>
           ))}
         </SectionCard>
@@ -648,7 +679,11 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
           </h3>
           <IconButton icon="right" label="Next month" onClick={() => setMonthOffset(monthOffset + 1)} />
         </div>
-        <div className="month-grid" role="grid">
+        <div
+          className={`month-grid ${monthDirection > 0 ? 'from-right' : monthDirection < 0 ? 'from-left' : ''}`}
+          role="grid"
+          key={monthOffset}
+        >
           {orderedWeekdays.map((w) => (
             <div key={w} className="weekday-head" role="columnheader">
               {weekdayShort(w)}
@@ -670,7 +705,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
                 className={`day ${day === today ? 'today' : ''} ${day === selectedDay ? 'selected' : ''}`}
                 onClick={() => setSelectedDay(day)}
               >
-                <span>{dayOfMonth}</span>
+                <span className="day-num">{dayOfMonth}</span>
                 <span className="day-dots">
                   {statuses.map((s) => (
                     <StatusDot key={s} status={s} size={5} />
@@ -691,7 +726,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
         </div>
       </SectionCard>
 
-      <SectionCard title={formatDate(selectedDay).toUpperCase()}>
+      <SectionCard title={new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(selectedDay)}>
         {dayDoses.length === 0 && dayEntries.length === 0 && <p className="muted">Nothing scheduled or logged.</p>}
         {dayDoses.map((d) => (
           <DoseRow
@@ -702,7 +737,11 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
         ))}
         {dayEntries.map((e) => (
           <button key={e.id} className="day-entry" onClick={() => vm.startEditing(e)}>
-            {formatTime(e.takenAtMillis)}  {e.compound}: {e.doseAmount} {e.doseUnit}
+            <span className="timeline-time">{formatTime(e.takenAtMillis)}</span>
+            <span className="grow">{e.compound}</span>
+            <span className="dose-tag">
+              {e.doseAmount} {e.doseUnit}
+            </span>
           </button>
         ))}
       </SectionCard>
@@ -728,12 +767,15 @@ export function VialsScreen({ vm }: { vm: Tracker }) {
   return (
     <div className="screen">
       {vm.vials.length === 0 ? (
-        <EmptyMessage>No vials tracked yet.</EmptyMessage>
+        <EmptyState art={<VialGraphic fraction={0} color="" empty />} title="No vials tracked yet">
+          <p className="muted">Add one here, or tap Add to Vials on a calculator result and the volume comes prefilled.</p>
+        </EmptyState>
       ) : (
-        <div className="stack gap14 pad-bottom">
-          {vm.vials.map((v) => (
+        <div className="vials-grid pad-bottom">
+          {vm.vials.map((v, i) => (
             <VialCard
               key={v.id}
+              color={colorAt(i)}
               vial={v}
               forecast={vm.forecast(v)}
               onDraw={(ml) => vm.recordDraw(v, ml)}
@@ -813,11 +855,13 @@ function VialSheet({ vm, draft, onClose }: { vm: Tracker; draft: VialDraft; onCl
 
 function VialCard({
   vial,
+  color,
   forecast,
   onDraw,
   onRemove,
 }: {
   vial: VialRecord
+  color: string
   forecast: VialForecast | null
   onDraw: (ml: number) => void
   onRemove: () => void
@@ -826,25 +870,33 @@ function VialCard({
   const past = isPastDiscard(vial, Date.now())
   const ml = positiveOrNull(drawInput)
   return (
-    <SectionCard title={vial.name}>
-      <progress value={Math.max(0, Math.min(1, vial.remainingMl / vial.totalMl))} max={1} aria-label={`${vial.name} remaining`} />
-      <p className="strong">
-        {fixed(vial.remainingMl, 2)} of {fixed(vial.totalMl, 2)} mL left
-      </p>
-      {forecast && (
-        <>
-          <p className="muted small">{vialDurationSummary(forecast)}</p>
-          {forecast.isLow && <WarningText>Running low</WarningText>}
-          {forecast.discardComesFirst && <WarningText>You'll reach the discard date before it runs out.</WarningText>}
-        </>
-      )}
-      <p className="muted tiny">Mixed or opened {formatDate(vial.mixedAtMillis)}</p>
-      {vial.discardAtMillis != null &&
-        (past ? (
-          <WarningText>Past discard date ({formatDate(vial.discardAtMillis)})</WarningText>
-        ) : (
-          <p className="muted tiny">Discard on {formatDate(vial.discardAtMillis)}</p>
-        ))}
+    <section className={`card vial-card ${forecast?.isLow || past ? 'low' : ''}`}>
+      <div className="row gap14">
+        <VialGraphic fraction={vial.totalMl > 0 ? vial.remainingMl / vial.totalMl : 0} color={color} />
+        <div className="grow stack gap4">
+          <h2 className="card-title">{vial.name}</h2>
+          <p className="vial-amount">
+            <b>
+              <AnimatedNumber value={vial.remainingMl} digits={2} />
+            </b>{' '}
+            of {fixed(vial.totalMl, 2)} mL left
+          </p>
+          {forecast && (
+            <>
+              <p className="muted small">{vialDurationSummary(forecast)}</p>
+              {forecast.isLow && <WarningText>Running low</WarningText>}
+              {forecast.discardComesFirst && <WarningText>You'll reach the discard date before it runs out.</WarningText>}
+            </>
+          )}
+          <p className="muted tiny">Mixed or opened {formatDate(vial.mixedAtMillis)}</p>
+          {vial.discardAtMillis != null &&
+            (past ? (
+              <WarningText>Past discard date ({formatDate(vial.discardAtMillis)})</WarningText>
+            ) : (
+              <p className="muted tiny">Discard on {formatDate(vial.discardAtMillis)}</p>
+            ))}
+        </div>
+      </div>
       <form
         className="row center gap10"
         onSubmit={(e) => {
@@ -858,8 +910,8 @@ function VialCard({
         <button type="submit" className="btn filled" disabled={ml === null}>
           Record
         </button>
-        <IconButton icon="delete" danger label={`Remove ${vial.name}`} onClick={onRemove} />
+        <IconButton icon="delete" label={`Remove ${vial.name}`} onClick={onRemove} />
       </form>
-    </SectionCard>
+    </section>
   )
 }

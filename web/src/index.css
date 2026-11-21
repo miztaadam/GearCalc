@@ -28,8 +28,10 @@
   --rod-hi: #6f8494;
   --rod-lo: #3c4f5d;
   --rubber: #232a30;
-  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(242 180 73 / 0.08), transparent 60%),
+  --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(242 180 73 / 0.07), transparent 60%),
     radial-gradient(80% 50% at 100% 110%, rgb(92 200 255 / 0.05), transparent 60%);
+  --grid-dot: rgb(255 255 255 / 0.035);
+  --hairline: rgb(255 255 255 / 0.07);
   color-scheme: dark;
 }
 
@@ -63,11 +65,15 @@
   --rod-lo: #93a4b1;
   --rubber: #2a3238;
   --bg-wash: radial-gradient(120% 60% at 50% -10%, rgb(242 180 73 / 0.14), transparent 60%);
+  --grid-dot: rgb(19 32 42 / 0.05);
+  --hairline: rgb(19 32 42 / 0.09);
   color-scheme: light;
 }
 
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --app-max: 720px;
   --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
   --font-body: 'Instrument Sans Variable', 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-readout: 'Barlow Condensed', 'Arial Narrow', var(--font-body);
@@ -85,8 +91,12 @@ body,
 }
 
 body {
-  background: var(--background);
-  background-image: var(--bg-wash);
+  background-color: var(--background);
+  background-image: var(--bg-wash), radial-gradient(var(--grid-dot) 1px, transparent 1.5px);
+  background-size:
+    auto,
+    auto,
+    22px 22px;
   background-attachment: fixed;
   color: var(--on-surface);
   font-family: var(--font-body);
@@ -95,6 +105,12 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme='light'] body {
+  background-size:
+    auto,
+    22px 22px;
 }
 
 p,
@@ -122,13 +138,18 @@ button {
   white-space: nowrap;
 }
 
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* ── App shell ─────────────────────────────── */
 
 .app {
   height: 100%;
   display: flex;
   flex-direction: column;
-  max-width: 720px;
+  max-width: var(--app-max);
   margin: 0 auto;
 }
 
@@ -137,16 +158,24 @@ button {
   align-items: center;
   gap: 4px;
   height: 56px;
-  padding: 0 4px 0 18px;
+  padding: 0 4px 0 16px;
   padding-top: env(safe-area-inset-top);
   box-sizing: content-box;
   flex: none;
 }
 
+.logo {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin-right: 6px;
+  color: var(--on-surface);
+}
+
 .top-bar h1 {
   flex: 1;
   font-family: var(--font-readout);
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -159,11 +188,16 @@ button {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
 }
 
 .bottom-nav {
   flex: none;
   display: flex;
+  width: calc(100% - 20px);
+  max-width: 440px;
+  align-self: center;
   margin: 0 10px calc(10px + env(safe-area-inset-bottom));
   padding: 6px;
   border-radius: 22px;
@@ -179,7 +213,7 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 4px 0 4px;
+  padding: 4px 0;
   background: none;
   border: none;
   border-radius: 16px;
@@ -188,6 +222,10 @@ button {
   font-size: 12px;
   font-weight: 550;
   transition: color 0.2s;
+}
+
+.bottom-nav button:hover {
+  color: var(--on-surface);
 }
 
 .bottom-nav .nav-pill {
@@ -269,6 +307,89 @@ button {
   outline: none;
 }
 
+/* ── Screen changes ────────────────────────── */
+
+/* Moving between the three destinations slides the content the way the nav reads. */
+html.vt-nav .content {
+  view-transition-name: content;
+}
+html.vt-nav .top-bar {
+  view-transition-name: top-bar;
+}
+html.vt-nav .bottom-nav {
+  view-transition-name: bottom-nav;
+}
+html.vt-nav .calc,
+html.vt-nav .section-in,
+html.vt-nav .fab {
+  animation: none;
+}
+html.vt-nav::view-transition-old(root),
+html.vt-nav::view-transition-new(root) {
+  animation: none;
+}
+html.vt-nav::view-transition-old(content) {
+  animation: vt-out 0.16s var(--ease-in) both;
+}
+html.vt-nav::view-transition-new(content) {
+  animation: vt-in 0.36s var(--ease-out) both;
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--vt-dir, 1) * -32px));
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--vt-dir, 1) * 32px));
+  }
+}
+
+/* Switching theme spreads the new one out from the button. */
+html.vt-theme::view-transition-image-pair(root) {
+  isolation: auto;
+}
+html.vt-theme::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.vt-theme::view-transition-new(root) {
+  animation: vt-reveal 0.6s var(--ease-out) both;
+  mix-blend-mode: normal;
+}
+
+@keyframes vt-reveal {
+  from {
+    clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 0));
+  }
+  to {
+    clip-path: circle(150vmax at var(--vt-x, 50%) var(--vt-y, 0));
+  }
+}
+
+/* Without view transitions a screen just fades: .screen holds a fixed button, and a transform
+   on it would re-anchor that button mid-animation. */
+html.no-vt .screen {
+  animation: view-fade 0.28s var(--ease-out);
+}
+
+@keyframes view-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 /* ── Screens ───────────────────────────────── */
 
 .calc-wrap {
@@ -301,23 +422,12 @@ button {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 4px 12px 88px;
-  animation: view-fade 0.28s var(--ease-out);
+  gap: 10px;
+  padding: 4px 12px 96px;
 }
 
-/* .screen holds a fixed FAB, so it only fades: a transform would re-anchor the FAB mid-animation. */
-@keyframes view-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes view-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
+.section-in {
+  animation: view-in 0.32s var(--ease-out);
 }
 
 .pad-bottom {
@@ -398,10 +508,10 @@ button {
   color: var(--on-surface-variant);
 }
 .small {
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .tiny {
-  font-size: 11px;
+  font-size: 11.5px;
 }
 .strong {
   font-weight: 600;
@@ -422,12 +532,8 @@ button {
 }
 .warning {
   color: var(--error);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
-}
-.empty {
-  color: var(--on-surface-variant);
-  padding: 16px 4px;
 }
 .label-text {
   font-size: 12px;
@@ -437,7 +543,7 @@ button {
 
 hr {
   border: none;
-  border-top: 1px solid var(--surface-variant);
+  border-top: 1px solid var(--hairline);
   margin: 2px 0;
   width: 100%;
 }
@@ -446,6 +552,55 @@ hr {
   display: inline-block;
   border-radius: 50%;
   flex: none;
+}
+
+/* ── Empty states ──────────────────────────── */
+
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 24px 12vh;
+  text-align: center;
+  animation: view-in 0.4s var(--ease-out);
+}
+
+.empty-state p.muted {
+  max-width: 34ch;
+}
+
+.empty-art {
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+  color: var(--on-surface-variant);
+  opacity: 0.85;
+}
+
+.empty-art .syringe {
+  width: 250px;
+  max-height: none;
+}
+
+.empty-art .vial {
+  width: 62px;
+}
+
+.empty-art > .icon {
+  width: 76px;
+  height: 76px;
+  padding: 18px;
+  border-radius: 50%;
+  border: 1px dashed var(--outline);
+}
+
+.empty-title {
+  font-family: var(--font-readout);
+  font-size: 22px;
+  font-weight: 600;
 }
 
 /* ── Cards ─────────────────────────────────── */
@@ -467,10 +622,33 @@ hr {
 
 .card-title {
   font-family: var(--font-readout);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--on-surface);
+}
+
+/* A compound's card carries the colour its liquid has in the syringe. */
+.card.compound {
+  position: relative;
+  padding-left: 18px;
+}
+
+.card.compound::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--spine);
+  box-shadow: 0 0 14px 0 color-mix(in srgb, var(--spine) 60%, transparent);
+}
+
+.card.compact.compound::before {
+  top: 12px;
+  bottom: 12px;
 }
 
 /* ── Buttons ───────────────────────────────── */
@@ -492,6 +670,7 @@ hr {
     transform 0.18s var(--ease-spring),
     box-shadow 0.2s,
     background-color 0.2s,
+    border-color 0.2s,
     filter 0.2s;
 }
 
@@ -504,7 +683,7 @@ hr {
 }
 
 .btn:disabled {
-  opacity: 0.38;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -514,10 +693,22 @@ hr {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 6px 18px -8px var(--glow);
 }
 
+.btn.filled:disabled {
+  background: var(--surface-variant);
+  color: var(--on-surface-variant);
+  box-shadow: none;
+  opacity: 0.7;
+}
+
+/* Secondary actions stay neutral so the one amber button on a screen is the main thing to do. */
 .btn.outlined {
   border-color: var(--outline);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.btn.outlined .icon {
   color: var(--primary);
-  background: color-mix(in srgb, var(--surface) 50%, transparent);
 }
 
 .btn.text {
@@ -529,23 +720,18 @@ hr {
   color: var(--snack-action);
 }
 
-.btn:not(:disabled):hover {
-  filter: brightness(1.06);
-}
-
 .btn.filled:not(:disabled):hover {
+  filter: brightness(1.06);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 24px -6px var(--glow);
 }
 
-.btn.outlined:not(:disabled):hover,
-.btn.text:not(:disabled):hover {
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-  filter: none;
+.btn.outlined:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline));
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
 }
 
-:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.btn.text:not(:disabled):hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
 }
 
 .icon-btn {
@@ -561,21 +747,25 @@ hr {
   color: var(--on-surface-variant);
   transition:
     background-color 0.15s,
+    color 0.15s,
     transform 0.18s var(--ease-spring);
 }
 
 .icon-btn:hover {
   background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  color: var(--on-surface);
 }
 
-.icon-btn.danger {
+.icon-btn.danger,
+.icon-btn[aria-label^='Delete']:hover,
+.icon-btn[aria-label^='Remove']:hover {
   color: var(--error);
 }
 
 .fab {
   position: fixed;
   z-index: 5;
-  right: max(16px, calc((100vw - 720px) / 2 + 16px));
+  right: max(16px, calc((100vw - var(--app-max)) / 2 + 16px));
   bottom: calc(96px + env(safe-area-inset-bottom));
   display: inline-flex;
   align-items: center;
@@ -589,8 +779,14 @@ hr {
   font-weight: 650;
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 12px 28px -8px var(--glow), 0 4px 12px rgb(0 0 0 / 0.25);
-  transition: transform 0.18s var(--ease-spring);
+  transition:
+    transform 0.18s var(--ease-spring),
+    filter 0.2s;
   animation: fab-in 0.5s 0.1s var(--ease-spring) backwards;
+}
+
+.fab:hover {
+  filter: brightness(1.06);
 }
 
 @keyframes fab-in {
@@ -620,9 +816,21 @@ hr {
   width: calc((100% - 6px) / var(--count));
   border-radius: 11px;
   background: linear-gradient(180deg, var(--surface-hi), var(--surface));
-  box-shadow: inset 0 1px 0 var(--edge-light), 0 2px 8px rgb(0 0 0 / 0.25), 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-light), 0 2px 8px rgb(0 0 0 / 0.25);
   transform: translateX(calc(100% * var(--index)));
   transition: transform 0.42s var(--ease-spring);
+}
+
+.seg-thumb::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 16px;
+  height: 2px;
+  margin-left: -8px;
+  border-radius: 1px;
+  background: var(--primary);
 }
 
 .segmented button {
@@ -642,12 +850,9 @@ hr {
   transition: color 0.25s;
 }
 
-.segmented button + button {
-  margin: 0;
-}
-
+.segmented button:hover,
 .segmented button.selected {
-  color: var(--primary);
+  color: var(--on-surface);
 }
 
 /* ── Fields ────────────────────────────────── */
@@ -664,6 +869,10 @@ hr {
   transition:
     border-color 0.15s,
     box-shadow 0.2s;
+}
+
+.field:hover {
+  border-color: color-mix(in srgb, var(--on-surface-variant) 60%, var(--outline));
 }
 
 .field:focus-within {
@@ -705,24 +914,34 @@ hr {
   color: var(--on-surface);
   font: inherit;
   font-size: 16px;
+  font-weight: 500;
   padding: 1px 0 0;
 }
 
 .field select {
   appearance: none;
   cursor: pointer;
-  padding-right: 20px;
+  padding-right: 22px;
   text-overflow: ellipsis;
 }
 
 .field.select::after {
   content: '';
   position: absolute;
-  right: 12px;
-  bottom: 14px;
-  border: 5px solid transparent;
-  border-top-color: var(--on-surface-variant);
+  right: 13px;
+  bottom: 15px;
+  width: 8px;
+  height: 8px;
+  border-right: 1.8px solid var(--on-surface-variant);
+  border-bottom: 1.8px solid var(--on-surface-variant);
+  border-radius: 1px;
+  transform: rotate(45deg);
   pointer-events: none;
+  transition: border-color 0.15s;
+}
+
+.field.select:focus-within::after {
+  border-color: var(--primary);
 }
 
 .field select option {
@@ -742,8 +961,9 @@ hr {
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  margin: 0 -12px;
-  padding: 0 12px;
+  margin: 0 -14px 0 -18px;
+  padding: 0 14px 0 18px;
+  mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 28px), transparent);
 }
 
 .chips::-webkit-scrollbar {
@@ -771,6 +991,10 @@ hr {
     transform 0.18s var(--ease-spring);
 }
 
+.chip:hover {
+  color: var(--on-surface);
+}
+
 .chip.selected {
   background: var(--primary-container);
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
@@ -792,7 +1016,7 @@ hr {
   flex-direction: column;
   align-items: flex-end;
   background: color-mix(in srgb, var(--background) 60%, transparent);
-  border: 1px solid var(--outline);
+  border: 1px solid var(--hairline);
   border-radius: 12px;
   padding: 6px 10px;
   margin-left: 8px;
@@ -806,7 +1030,7 @@ hr {
   color: var(--primary);
 }
 
-/* ── Result bar ────────────────────────────── */
+/* ── Result panel ──────────────────────────── */
 
 .result-bar {
   position: sticky;
@@ -814,14 +1038,14 @@ hr {
   z-index: 3;
   margin: 0 8px 8px;
   border-radius: 22px;
-  padding: 12px 16px 12px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   background: color-mix(in srgb, var(--surface-hi) 95%, transparent);
   backdrop-filter: blur(18px) saturate(1.4);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow: inset 0 1px 0 var(--edge-light), 0 -2px 0 rgb(0 0 0 / 0.04), 0 18px 40px -12px rgb(0 0 0 / 0.55);
+  box-shadow: inset 0 1px 0 var(--edge-light), 0 18px 40px -12px rgb(0 0 0 / 0.55);
 }
 
 .result-blocked {
@@ -829,8 +1053,12 @@ hr {
   flex-direction: column;
   gap: 2px;
   color: var(--error);
-  padding: 4px 0;
+  padding: 2px 0;
   animation: nudge 0.4s var(--ease-out);
+}
+
+.result-bar.blocked .syringe {
+  opacity: 0.55;
 }
 
 @keyframes nudge {
@@ -843,19 +1071,48 @@ hr {
 }
 
 .result-volume {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
   font-family: var(--font-readout);
-  font-size: 32px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
+}
+
+.readout-num {
+  font-size: 42px;
   letter-spacing: 0.005em;
   color: var(--primary);
-  text-shadow: 0 0 24px var(--glow);
+  text-shadow: 0 0 26px var(--glow);
+}
+
+.readout-unit {
+  font-size: 22px;
+  color: var(--primary);
+}
+
+.readout-alt {
+  margin-left: 8px;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+
+.mark-key {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin: 0 3px 1px 5px;
+  border: 4px solid transparent;
+  border-top: 6px solid var(--on-surface);
+  border-bottom: 0;
 }
 
 .syringe {
   width: 100%;
   height: auto;
-  max-height: 58px;
+  max-height: 66px;
   display: block;
   overflow: visible;
 }
@@ -866,10 +1123,78 @@ hr {
   fill: var(--on-surface-variant);
 }
 
+.syringe-mark {
+  fill: var(--on-surface);
+}
+
+.syringe-sheen {
+  animation: sheen 0.9s 0.15s var(--ease-out) both;
+}
+
+@keyframes sheen {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--travel));
+  }
+}
+
 @media (max-height: 560px) {
-  .syringe {
+  .result-bar .syringe {
     display: none;
   }
+}
+
+/* ── Vials ─────────────────────────────────── */
+
+.vials-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 14px;
+  animation: view-in 0.32s var(--ease-out);
+}
+
+.vial {
+  width: 60px;
+  height: auto;
+  flex: none;
+  align-self: center;
+  overflow: visible;
+}
+
+.vial-surface {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: slosh 0.9s var(--ease-out);
+}
+
+@keyframes slosh {
+  0% {
+    transform: rotate(-7deg) scaleY(2.4);
+  }
+  35% {
+    transform: rotate(5deg) scaleY(1.7);
+  }
+  65% {
+    transform: rotate(-2deg) scaleY(1.2);
+  }
+}
+
+.vial-amount {
+  color: var(--on-surface-variant);
+}
+
+.vial-amount b {
+  font-family: var(--font-readout);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--on-surface);
+}
+
+.vial-card.low .vial-amount b {
+  color: var(--error);
 }
 
 /* ── Lists ─────────────────────────────────── */
@@ -893,13 +1218,14 @@ hr {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 8px 4px;
+  gap: 3px;
+  padding: 8px 6px;
   border: none;
   background: none;
   text-align: left;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: 10px;
+  transition: background-color 0.15s;
 }
 
 .list-main.static {
@@ -920,12 +1246,96 @@ button.list-main:hover {
   font-size: 13px;
 }
 
+.list-card {
+  padding: 4px 8px 4px 10px;
+  gap: 0;
+}
+
+.list-card .list-item + .list-item {
+  border-top: 1px solid var(--hairline);
+}
+
+/* History is a timeline: the time sits left of a rail, one day to a card. */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.day-group {
+  background: linear-gradient(180deg, var(--surface-hi), var(--surface));
+  border-radius: 18px;
+  padding: 12px 6px 6px 14px;
+  box-shadow: inset 0 1px 0 var(--edge-light), var(--shadow);
+}
+
 .day-head {
   font-family: var(--font-readout);
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--on-surface);
-  padding: 14px 4px 0;
+  padding-bottom: 4px;
+}
+
+.timeline-time {
+  flex: none;
+  width: 62px;
+  font-family: var(--font-readout);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+
+.timeline-item {
+  position: relative;
+  gap: 0;
+}
+
+.timeline-item .list-main {
+  margin-left: 20px;
+}
+
+.timeline-item::before {
+  content: '';
+  position: absolute;
+  left: 66px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--outline);
+}
+
+.timeline-item:first-child::before {
+  top: 50%;
+}
+
+.timeline-item:last-child::before {
+  bottom: 50%;
+}
+
+.timeline-item::after {
+  content: '';
+  position: absolute;
+  left: 62px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--primary);
+  box-sizing: border-box;
+}
+
+.dose-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* ── Switch ────────────────────────────────── */
@@ -985,15 +1395,38 @@ button.list-main:hover {
   gap: 2px;
 }
 
+.month-grid.from-right {
+  animation: month-right 0.3s var(--ease-out);
+}
+
+.month-grid.from-left {
+  animation: month-left 0.3s var(--ease-out);
+}
+
+@keyframes month-right {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes month-left {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
 .weekday-head {
   text-align: center;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--on-surface-variant);
   padding-bottom: 4px;
 }
 
 .day {
-  aspect-ratio: 1.2;
+  aspect-ratio: 1.15;
+  max-height: 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1004,6 +1437,7 @@ button.list-main:hover {
   background: none;
   cursor: pointer;
   font-size: 13px;
+  font-weight: 500;
   transition:
     background-color 0.15s,
     border-color 0.2s;
@@ -1013,20 +1447,34 @@ button.list-main:hover {
   background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
-.day.today {
-  color: var(--primary);
+.day-num {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 12px;
+}
+
+.day.today .day-num {
+  background: var(--primary);
+  color: var(--on-primary);
   font-weight: 700;
 }
 
 .day.selected {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  border-color: var(--outline);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
 .day-dots {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   height: 6px;
+}
+
+.day-dots .dot {
+  width: 6px !important;
+  height: 6px !important;
 }
 
 .legend {
@@ -1034,15 +1482,96 @@ button.list-main:hover {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
 }
 
 .day-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   text-align: left;
   border: none;
   background: none;
-  padding: 4px 0;
+  padding: 6px;
+  margin: 0 -6px;
+  border-radius: 10px;
   cursor: pointer;
-  white-space: pre-wrap;
+  transition: background-color 0.15s;
+}
+
+.day-entry:hover {
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+}
+
+.day-entry .dose-tag {
+  margin-right: 0;
+}
+
+.due-card {
+  box-shadow: inset 3px 0 0 var(--due), inset 0 1px 0 var(--edge-light), var(--shadow);
+}
+
+.due-card .dot {
+  animation: pulse 1.8s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--due) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+/* Every dose in a cycle, in order, coloured by what happened to it. */
+.cycle-count {
+  font-size: 12.5px;
+  color: var(--on-surface-variant);
+}
+
+.cycle-count b {
+  font-family: var(--font-readout);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.dose-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pip {
+  flex: 1 0 7px;
+  max-width: 22px;
+  height: 12px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--on-surface-variant) 22%, transparent);
+  animation: pip-in 0.4s var(--ease-spring) backwards;
+  animation-delay: calc(var(--i) * 14ms);
+}
+
+.pip.taken {
+  background: var(--taken);
+}
+
+.pip.missed {
+  background: var(--error);
+}
+
+.pip.due {
+  background: var(--due);
+  box-shadow: 0 0 10px var(--due);
+}
+
+@keyframes pip-in {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0;
+  }
 }
 
 .weekdays {
@@ -1072,6 +1601,10 @@ button.list-main:hover {
   font-weight: 700;
 }
 
+.weekdays button:not(:disabled):active {
+  transform: scale(0.94);
+}
+
 .weekdays button:disabled {
   opacity: 0.38;
   cursor: default;
@@ -1079,10 +1612,10 @@ button.list-main:hover {
 
 progress {
   width: 100%;
-  height: 4px;
+  height: 6px;
   appearance: none;
   border: none;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--surface-variant);
   overflow: hidden;
 }
@@ -1108,6 +1641,7 @@ progress::-moz-progress-bar {
   width: 100%;
   max-width: 640px;
   max-height: 92dvh;
+  overflow: auto;
   background: linear-gradient(180deg, var(--surface-hi), var(--surface));
   color: var(--on-surface);
   border-radius: 28px 28px 0 0;
@@ -1152,10 +1686,34 @@ progress::-moz-progress-bar {
   font-weight: 600;
 }
 
+/* A closed sheet leaves a copy behind for a moment so it can slide away. */
+.sheet-ghost {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  background: var(--scrim);
+  animation: fade-out 0.24s ease-in forwards;
+}
+
+.sheet-ghost .sheet {
+  margin: 0;
+  animation: sheet-down 0.24s var(--ease-in) forwards;
+}
+
 @keyframes sheet-up {
   from {
     transform: translateY(60px);
     opacity: 0;
+  }
+}
+
+@keyframes sheet-down {
+  to {
+    transform: translateY(70px);
   }
 }
 
@@ -1166,8 +1724,20 @@ progress::-moz-progress-bar {
   }
 }
 
+@keyframes sheet-pop-out {
+  to {
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
 @keyframes fade-in {
   from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
     opacity: 0;
   }
 }
@@ -1180,6 +1750,12 @@ progress::-moz-progress-bar {
   }
   .sheet-body::before {
     display: none;
+  }
+  .sheet-ghost {
+    align-items: center;
+  }
+  .sheet-ghost .sheet {
+    animation-name: sheet-pop-out;
   }
 }
 
@@ -1210,6 +1786,8 @@ progress::-moz-progress-bar {
 }
 
 .snackbar {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -1226,6 +1804,29 @@ progress::-moz-progress-bar {
   animation: snack-in 0.45s var(--ease-spring);
 }
 
+/* The line under an Undo message runs out as the chance to undo does. */
+.snackbar.has-undo::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--snack-action);
+  transform-origin: left;
+  animation: countdown 8s linear forwards;
+}
+
+@keyframes countdown {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.snackbar span {
+  flex: 1;
+}
+
 @keyframes snack-in {
   from {
     transform: translateY(24px) scale(0.94);
@@ -1233,8 +1834,85 @@ progress::-moz-progress-bar {
   }
 }
 
-.snackbar span {
-  flex: 1;
+/* ── Wide screens ──────────────────────────── */
+
+/* With room to spare, the inputs take the left and the syringe becomes a standing instrument
+   panel on the right instead of a bar across the bottom. */
+@media (min-width: 1040px) {
+  :root {
+    --app-max: 1120px;
+  }
+
+  .calc-wrap > .segmented {
+    width: calc(100% - 24px - 460px);
+    margin: 4px 12px 6px;
+  }
+
+  .calc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 440px;
+    gap: 20px;
+    align-items: start;
+    padding: 0 12px;
+  }
+
+  .calc-scroll {
+    padding: 8px 0 24px;
+  }
+
+  .result-bar {
+    top: 8px;
+    bottom: auto;
+    margin: -46px 0 0;
+    padding: 26px 24px 24px;
+    gap: 14px;
+    border-radius: 26px;
+  }
+
+  .result-bar .syringe {
+    max-height: none;
+  }
+
+  .result-bar .result-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+
+  .readout-num {
+    font-size: 76px;
+  }
+
+  .readout-unit {
+    font-size: 32px;
+  }
+
+  .readout-alt {
+    font-size: 22px;
+  }
+
+  .log-btn {
+    min-height: 50px;
+    font-size: 15px;
+  }
+
+  .screen {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+  }
+
+  .screen:has(.vials-grid) {
+    max-width: none;
+  }
+
+  .fab {
+    right: max(16px, calc((100vw - 760px) / 2 + 12px));
+  }
+
+  .screen:has(.vials-grid) .fab {
+    right: max(16px, calc((100vw - var(--app-max)) / 2 + 16px));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

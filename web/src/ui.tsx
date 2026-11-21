@@ -20,35 +20,45 @@ import {
   type SyringeOption,
   type SyringeReading,
 } from './logic/dose'
+import { reducedMotion } from './motion'
 
 // ────────────────────────────────────────────────
-// Icons (Material Symbols paths)
+// Icons (rounded strokes on a 24px grid; the syringe is Lucide's, ISC licence)
 // ────────────────────────────────────────────────
 
 const PATHS = {
-  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
-  close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
-  delete: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
-  save: 'M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z',
-  bookmark: 'M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z',
-  more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
-  left: 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z',
-  right: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
-  check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
-  calendar:
-    'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z',
-  calculate:
-    'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5.97 4.06L14.09 6l1.41 1.41L16.91 6l1.06 1.06-1.41 1.41 1.41 1.41-1.06 1.06-1.41-1.4-1.41 1.41-1.06-1.06 1.41-1.41-1.41-1.42zm-6.78.66h5v1.5h-5v-1.5zM11.5 16h-2v2H8v-2H6v-1.5h2v-2h1.5v2h2V16zm6.5 1.25h-5v-1.5h5v1.5zm0-2.5h-5v-1.5h5v1.5z',
-  science:
-    'M19.8 18.4L14 10.67V6.5l1.35-1.69c.26-.33.03-.81-.39-.81H9.04c-.42 0-.65.48-.39.81L10 6.5v4.17L4.2 18.4c-.49.66-.02 1.6.8 1.6h14c.82 0 1.29-.94.8-1.6z',
-  moon: 'M12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z',
-  sun: 'M12 7a5 5 0 100 10 5 5 0 000-10zM2 13h2a1 1 0 000-2H2a1 1 0 000 2zm18 0h2a1 1 0 000-2h-2a1 1 0 000 2zM11 2v2a1 1 0 002 0V2a1 1 0 00-2 0zm0 18v2a1 1 0 002 0v-2a1 1 0 00-2 0zM5.99 4.58a1 1 0 00-1.41 1.41l1.06 1.06a1 1 0 001.41-1.41L5.99 4.58zm12.37 12.37a1 1 0 00-1.41 1.41l1.06 1.06a1 1 0 001.41-1.41l-1.06-1.06zm1.06-10.96a1 1 0 00-1.41-1.41l-1.06 1.06a1 1 0 001.41 1.41l1.06-1.06zM7.05 18.36a1 1 0 00-1.41-1.41l-1.06 1.06a1 1 0 001.41 1.41l1.06-1.06z',
+  add: 'M12 5v14M5 12h14',
+  close: 'M6 6l12 12M18 6L6 18',
+  delete: 'M4 7h16M9 7V4.5h6V7M6.5 7l.8 12a2 2 0 002 1.9h5.4a2 2 0 002-1.9l.8-12M10 11v6M14 11v6',
+  save: 'M5 3.5h10.5L20.5 8.5V19a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 19V5A1.5 1.5 0 015 3.5zM7.5 3.5v5h7M7.5 20.5v-6.5h9v6.5',
+  bookmark: 'M7 3.5h10a1 1 0 011 1V20.5l-6-3.6-6 3.6V4.5a1 1 0 011-1z',
+  more: 'M12 5h.01M12 12h.01M12 19h.01',
+  left: 'M14.5 6l-6 6 6 6',
+  right: 'M9.5 6l6 6-6 6',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  calendar: 'M5.5 5h13A1.5 1.5 0 0120 6.5v12a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 18.5v-12A1.5 1.5 0 015.5 5zM4 10h16M8 3v4M16 3v4',
+  calculate: 'M18 2l4 4M17 7l3-3M19 9L8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5M9 11l4 4M5 19l-3 3M14 4l6 6',
+  science: 'M8 3h8M9.5 3v3.2c0 .5-.2 1-.5 1.4L8 8.8V19a2 2 0 002 2h4a2 2 0 002-2V8.8l-1-1.2c-.3-.4-.5-.9-.5-1.4V3M8 13.5h8',
+  moon: 'M20 14.2A8 8 0 019.8 4a8 8 0 1010.2 10.2z',
+  sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  bell: 'M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 20.5a2 2 0 004 0',
 } as const
 
 export type IconName = keyof typeof PATHS
 
 export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => (
-  <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" fill="currentColor" className="icon">
+  <svg
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    aria-hidden="true"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={name === 'more' ? 2.6 : 1.8}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="icon"
+  >
     <path d={PATHS[name]} />
   </svg>
 )
@@ -56,9 +66,6 @@ export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => 
 // ────────────────────────────────────────────────
 // Motion
 // ────────────────────────────────────────────────
-
-const reducedMotion = () =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
  * Eases each number from where it is now to its new target. On first render it starts from zero,
@@ -89,6 +96,55 @@ export function useTween(targets: number[], duration = 650): number[] {
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, duration])
+  return values
+}
+
+/**
+ * Like useTween but with a little mass: values overshoot slightly and settle, which is what makes
+ * the plunger and the liquid in a vial read as physical. Not for numbers people have to read.
+ */
+export function useSpring(targets: number[], stiffness = 190, damping = 19): number[] {
+  const [values, setValues] = useState<number[]>(() => (reducedMotion() ? targets : targets.map(() => 0)))
+  const pos = useRef(values)
+  const vel = useRef<number[]>([])
+  const key = targets.join('|')
+  useEffect(() => {
+    if (reducedMotion()) {
+      pos.current = targets
+      setValues(targets)
+      return
+    }
+    const scale = Math.max(1e-9, ...targets.map(Math.abs), ...pos.current.map(Math.abs))
+    vel.current.length = targets.length
+    let last = performance.now()
+    let frame = 0
+    const step = (now: number) => {
+      const dt = Math.min(0.032, (now - last) / 1000) / 2
+      last = now
+      let moving = false
+      const next = targets.map((target, i) => {
+        let x = pos.current[i] ?? 0
+        let v = vel.current[i] ?? 0
+        for (let n = 0; n < 2; n++) {
+          v += (stiffness * (target - x) - damping * v) * dt
+          x += v * dt
+        }
+        if (Math.abs(target - x) > scale * 0.0008 || Math.abs(v) > scale * 0.008) moving = true
+        else {
+          x = target
+          v = 0
+        }
+        vel.current[i] = v
+        return x
+      })
+      pos.current = next
+      setValues(next)
+      if (moving) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, stiffness, damping])
   return values
 }
 
@@ -136,7 +192,7 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="snackbar-host" aria-live="polite">
         {snack && (
-          <div className="snackbar" key={snack.id}>
+          <div className={`snackbar ${snack.undo ? 'has-undo' : ''}`} key={snack.id}>
             <span>{snack.message}</span>
             {snack.undo && (
               <button
@@ -352,7 +408,16 @@ export const SectionCard = ({ title, children, className }: { title: string; chi
   </section>
 )
 
-export const EmptyMessage = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>
+/** An empty screen shows the empty object, says what goes here, and offers the way to add it. */
+export const EmptyState = ({ art, title, children }: { art: ReactNode; title: string; children?: ReactNode }) => (
+  <div className="empty-state">
+    <div className="empty-art" aria-hidden="true">
+      {art}
+    </div>
+    <p className="empty-title">{title}</p>
+    {children}
+  </div>
+)
 
 export const ColourDot = ({ color, size = 12 }: { color: string; size?: number }) => (
   <span className="dot" style={{ background: color, width: size, height: size }} />
@@ -389,12 +454,28 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     const dialog = ref.current
     if (!dialog) return
     if (!dialog.open) dialog.showModal()
+    const opened = performance.now()
     const onCancel = (e: Event) => {
       e.preventDefault()
       closeRef.current()
     }
     dialog.addEventListener('cancel', onCancel)
-    return () => dialog.removeEventListener('cancel', onCancel)
+    return () => {
+      dialog.removeEventListener('cancel', onCancel)
+      // Whoever closes a sheet just unmounts it, so the exit animation plays on a copy left behind.
+      if (reducedMotion() || performance.now() - opened < 150) return
+      const body = dialog.firstElementChild
+      if (!body) return
+      const layer = document.createElement('div')
+      layer.className = 'sheet-ghost'
+      layer.setAttribute('aria-hidden', 'true')
+      const panel = document.createElement('div')
+      panel.className = 'sheet'
+      panel.appendChild(body.cloneNode(true))
+      layer.appendChild(panel)
+      document.body.appendChild(layer)
+      window.setTimeout(() => layer.remove(), 260)
+    }
   }, [])
   return (
     <dialog
@@ -454,23 +535,34 @@ export interface SyringeSegment {
 }
 
 /**
- * The syringe to scale, needle on the left, each compound in its own colour. The liquid and plunger
- * ease to each new reading so a change in the inputs is visible as a change in the draw.
+ * The syringe to scale, needle on the left, each compound in its own colour. The plunger springs
+ * to each new reading, and a marker above the barrel shows the nearest printed mark to pull to.
  */
-export function SyringeGraphic({ syringe, segments }: { syringe: SyringeOption; segments: SyringeSegment[] }) {
+export function SyringeGraphic({
+  syringe,
+  segments,
+  markMl,
+}: {
+  syringe: SyringeOption
+  segments: SyringeSegment[]
+  markMl?: number | null
+}) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const animated = useTween(segments.map((s) => s.volumeMl))
+  const animated = useSpring(segments.map((s) => s.volumeMl))
   const W = 360
-  const needleEnd = 16
-  const barrelStart = 26
-  const barrelEnd = 318
-  const top = 7
+  const needleEnd = 18
+  const barrelStart = 28
+  const barrelEnd = 320
+  const top = 13
   const h = 22
   const mid = top + h / 2
   const pxPerMl = (barrelEnd - barrelStart) / syringe.capacityMl
   const totalMl = segments.reduce((s, x) => s + x.volumeMl, 0)
   const isOver = totalMl > syringe.capacityMl + EPSILON
   const edge = isOver ? 'var(--error)' : 'var(--glass-edge)'
+  const [markX] = useTween([
+    markMl != null ? barrelStart + Math.min(markMl, syringe.capacityMl) * pxPerMl : barrelStart,
+  ])
 
   let fillX = barrelStart
   let spaceLeft = syringe.capacityMl
@@ -483,29 +575,30 @@ export function SyringeGraphic({ syringe, segments }: { syringe: SyringeOption; 
     return r
   })
   const stopper = Math.min(fillX, barrelEnd - 7)
+  const filled = Math.max(0, fillX - barrelStart)
 
-  const minor = syringe.majorMarkMl / 2
-  const tickCount = Math.floor(syringe.capacityMl / minor + EPSILON)
-  const ticks = Array.from({ length: tickCount + 1 }, (_, t) => {
-    const ml = t * minor
-    const major = t % 2 === 0
+  const perMajor = Math.max(1, Math.round(syringe.majorMarkMl / syringe.markMl))
+  const tickCount = Math.floor(syringe.capacityMl / syringe.markMl + EPSILON)
+  const tickLines: ReactNode[] = []
+  const labels: ReactNode[] = []
+  for (let t = 0; t <= tickCount; t++) {
+    const ml = t * syringe.markMl
     const x = barrelStart + ml * pxPerMl
-    return (
-      <g key={t}>
-        <line x1={x} y1={top + h} x2={x} y2={top + h - (major ? 7 : 4)} stroke="var(--glass-tick)" strokeWidth={1} />
-        {major && (
-          <text x={x} y={top + h + 13} textAnchor="middle" className="syringe-label">
-            {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
-          </text>
-        )}
-      </g>
-    )
-  })
+    const major = t % perMajor === 0
+    const half = !major && perMajor % 2 === 0 && t % (perMajor / 2) === 0
+    tickLines.push(<line key={t} x1={x} y1={top + h} x2={x} y2={top + h - (major ? 9 : half ? 6.5 : 4)} strokeWidth={major ? 1.1 : 0.8} />)
+    if (major)
+      labels.push(
+        <text key={t} x={x} y={top + h + 13} textAnchor="middle" className="syringe-label">
+          {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
+        </text>,
+      )
+  }
 
   return (
     <svg
       className={`syringe ${isOver ? 'over' : ''}`}
-      viewBox={`0 0 ${W} 46`}
+      viewBox={`0 0 ${W} 52`}
       role="img"
       aria-label={`Syringe filled to ${formatVolume(totalMl, syringe)} of ${syringe.label}${isOver ? ', over capacity' : ''}`}
     >
@@ -513,58 +606,158 @@ export function SyringeGraphic({ syringe, segments }: { syringe: SyringeOption; 
         <clipPath id={`${uid}-bore`}>
           <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} />
         </clipPath>
+        <clipPath id={`${uid}-wet`}>
+          <rect x={barrelStart} y={top} width={filled} height={h} />
+        </clipPath>
+        <clipPath id={`${uid}-dry`}>
+          <rect x={fillX} y={top} width={Math.max(0, barrelEnd - fillX)} height={h} />
+        </clipPath>
         <linearGradient id={`${uid}-shade`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.45" />
-          <stop offset="0.35" stopColor="#fff" stopOpacity="0.05" />
-          <stop offset="0.75" stopColor="#000" stopOpacity="0.05" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.35" />
+          <stop offset="0" stopColor="#fff" stopOpacity="0.5" />
+          <stop offset="0.3" stopColor="#fff" stopOpacity="0.06" />
+          <stop offset="0.72" stopColor="#000" stopOpacity="0.04" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.38" />
         </linearGradient>
         <linearGradient id={`${uid}-glass`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--glass)" stopOpacity="0.9" />
-          <stop offset="1" stopColor="var(--glass)" stopOpacity="0.35" />
+          <stop offset="0" stopColor="var(--glass)" stopOpacity="0.95" />
+          <stop offset="1" stopColor="var(--glass)" stopOpacity="0.4" />
         </linearGradient>
         <linearGradient id={`${uid}-rod`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="var(--rod-hi)" />
           <stop offset="1" stopColor="var(--rod-lo)" />
         </linearGradient>
-        <filter id={`${uid}-glow`} x="-20%" y="-100%" width="140%" height="300%">
-          <feGaussianBlur stdDeviation="5" />
+        <linearGradient id={`${uid}-sheen`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <filter id={`${uid}-glow`} x="-20%" y="-120%" width="140%" height="340%">
+          <feGaussianBlur stdDeviation="6" />
         </filter>
       </defs>
 
       {/* needle and hub */}
       <line x1={1} y1={mid} x2={needleEnd} y2={mid} stroke="var(--glass-edge)" strokeWidth={1.2} strokeLinecap="round" />
-      <path d={`M${needleEnd} ${mid - 3.5} L${barrelStart} ${mid - 6} L${barrelStart} ${mid + 6} L${needleEnd} ${mid + 3.5} Z`} fill="var(--rod-lo)" />
+      <path d={`M${needleEnd} ${mid - 3} L${barrelStart} ${mid - 6.5} V${mid + 6.5} L${needleEnd} ${mid + 3} Z`} fill={`url(#${uid}-rod)`} />
 
       {/* plunger rod and thumb rest */}
       <rect x={stopper + 6} y={mid - 3} width={W - 6 - (stopper + 6)} height={6} rx={1.5} fill={`url(#${uid}-rod)`} />
-      <rect x={W - 6} y={top - 3} width={5} height={h + 6} rx={2} fill={`url(#${uid}-rod)`} />
+      <rect x={W - 6} y={top - 4} width={5} height={h + 8} rx={2} fill={`url(#${uid}-rod)`} />
 
       {/* soft glow from the liquid */}
-      <g filter={`url(#${uid}-glow)`} opacity="0.55">{rects}</g>
+      <g filter={`url(#${uid}-glow)`} opacity="0.5">
+        {rects}
+      </g>
 
       {/* glass barrel */}
       <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} fill={`url(#${uid}-glass)`} />
       <g clipPath={`url(#${uid}-bore)`}>
         {rects}
-        <rect x={barrelStart} y={top} width={Math.max(0, fillX - barrelStart)} height={h} fill={`url(#${uid}-shade)`} />
+        <rect x={barrelStart} y={top} width={filled} height={h} fill={`url(#${uid}-shade)`} />
+        <g clipPath={`url(#${uid}-wet)`}>
+          <rect
+            key={totalMl}
+            className="syringe-sheen"
+            x={barrelStart - 50}
+            y={top}
+            width={50}
+            height={h}
+            fill={`url(#${uid}-sheen)`}
+            style={{ '--travel': `${filled + 60}px` } as CSSProperties}
+          />
+        </g>
+        <g clipPath={`url(#${uid}-wet)`} stroke="#000" strokeOpacity="0.5">
+          {tickLines}
+        </g>
+        <g clipPath={`url(#${uid}-dry)`} stroke="var(--glass-tick)" strokeOpacity="0.9">
+          {tickLines}
+        </g>
         <rect x={stopper} y={top} width={7} height={h} rx={1.5} fill="var(--rubber)" />
-        <line x1={stopper + 2.3} y1={top} x2={stopper + 2.3} y2={top + h} stroke="#000" strokeOpacity="0.35" strokeWidth={0.8} />
-        <line x1={stopper + 4.7} y1={top} x2={stopper + 4.7} y2={top + h} stroke="#000" strokeOpacity="0.35" strokeWidth={0.8} />
+        <line x1={stopper + 2.3} y1={top} x2={stopper + 2.3} y2={top + h} stroke="#000" strokeOpacity="0.4" strokeWidth={0.8} />
+        <line x1={stopper + 4.7} y1={top} x2={stopper + 4.7} y2={top + h} stroke="#000" strokeOpacity="0.4" strokeWidth={0.8} />
       </g>
-      {ticks}
-      <line x1={barrelStart + 6} y1={top + 3} x2={barrelEnd - 6} y2={top + 3} stroke="#fff" strokeOpacity="0.28" strokeWidth={1.4} strokeLinecap="round" />
+      {labels}
+      <line x1={barrelStart + 6} y1={top + 3} x2={barrelEnd - 6} y2={top + 3} stroke="#fff" strokeOpacity="0.3" strokeWidth={1.4} strokeLinecap="round" />
       <rect x={barrelStart} y={top} width={barrelEnd - barrelStart} height={h} rx={5} fill="none" stroke={edge} strokeWidth={1.2} />
-      {/* finger flange */}
       <rect x={barrelEnd} y={top - 5} width={4} height={h + 10} rx={1.5} fill={edge} />
+
+      {/* nearest printed mark */}
+      {markMl != null && !isOver && (
+        <path className="syringe-mark" d={`M${markX - 4.5} ${top - 9} h9 l-4.5 6.5 z`} />
+      )}
     </svg>
   )
 }
 
+/** A glass vial with its liquid at the remaining level. The level springs when a draw is recorded. */
+export function VialGraphic({ fraction, color, empty }: { fraction: number; color: string; empty?: boolean }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const [level] = useSpring([Math.max(0, Math.min(1, fraction))], 120, 13)
+  const bottom = 81
+  const full = 33
+  const y = bottom - Math.max(0, Math.min(1.04, level)) * (bottom - full)
+  const body = 'M14 11V19C14 25 4 25 4 33V75A6 6 0 0010 81H34A6 6 0 0040 75V33C40 25 30 25 30 19V11Z'
+  return (
+    <svg className="vial" viewBox="0 0 44 84" aria-hidden="true">
+      <defs>
+        <clipPath id={`${uid}-in`}>
+          <path d={body} />
+        </clipPath>
+        <linearGradient id={`${uid}-liq`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.35" />
+          <stop offset="0.25" stopColor="#fff" stopOpacity="0" />
+          <stop offset="0.8" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.3" />
+        </linearGradient>
+        <linearGradient id={`${uid}-cap`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="var(--rod-lo)" />
+          <stop offset="0.35" stopColor="var(--rod-hi)" />
+          <stop offset="1" stopColor="var(--rod-lo)" />
+        </linearGradient>
+        <filter id={`${uid}-glow`} x="-60%" y="-30%" width="220%" height="160%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+      </defs>
+      {!empty && level > 0.01 && (
+        <rect x={6} y={y} width={32} height={bottom - y} fill={color} opacity="0.4" filter={`url(#${uid}-glow)`} />
+      )}
+      <path d={body} fill="var(--glass)" fillOpacity="0.55" />
+      {!empty && (
+        <g clipPath={`url(#${uid}-in)`}>
+          <rect x={0} y={y} width={44} height={bottom - y + 2} fill={color} />
+          <rect x={0} y={y} width={44} height={bottom - y + 2} fill={`url(#${uid}-liq)`} />
+          <ellipse key={fraction} className="vial-surface" cx={22} cy={y} rx={19} ry={2.6} fill="#fff" fillOpacity="0.4" />
+        </g>
+      )}
+      <path d={body} fill="none" stroke="var(--glass-edge)" strokeWidth={1.2} />
+      <line x1={8.5} y1={38} x2={8.5} y2={72} stroke="#fff" strokeOpacity="0.3" strokeWidth={1.6} strokeLinecap="round" />
+      <rect x={11} y={3} width={22} height={9} rx={2} fill={`url(#${uid}-cap)`} />
+      <rect x={17} y={3} width={10} height={2.4} rx={1} fill="var(--rubber)" />
+    </svg>
+  )
+}
+
+/** A number that counts to its new value instead of jumping. */
+export function AnimatedNumber({ value, digits }: { value: number; digits: number }) {
+  const [shown] = useTween([value])
+  return <>{fixed(shown, digits)}</>
+}
+
 /** The pull-to number counts to each new reading in step with the syringe. */
-function AnimatedVolume({ ml, syringe }: { ml: number; syringe: SyringeOption }) {
+function Readout({ ml, syringe }: { ml: number; syringe: SyringeOption }) {
   const [shown] = useTween([ml])
-  return <>{formatVolume(shown, syringe)}</>
+  return syringe.isU100 ? (
+    <>
+      <span className="readout-num">{fixed(shown * 100, 1)}</span>
+      <span className="readout-unit">u</span>
+      <span className="readout-alt">{fixed(shown, 3)} mL</span>
+    </>
+  ) : (
+    <>
+      <span className="readout-num">{fixed(shown, 3)}</span>
+      <span className="readout-unit">mL</span>
+    </>
+  )
 }
 
 // ────────────────────────────────────────────────
@@ -593,22 +786,27 @@ export function ResultBar({
           : `Pull to ${formatVolume(reading.exactMl, syringe)}, nearest mark ${formatMark(reading.markMl, syringe)}`}
       </p>
       {reading === null ? (
-        <div className="result-blocked" aria-hidden="true">
-          <strong>Can't calculate yet</strong>
-          <p className="small ellipsis">
-            {problems[0] ?? ''}
-            {problems.length > 1 ? ` (+${problems.length - 1} more)` : ''}
-          </p>
-        </div>
+        <>
+          <SyringeGraphic syringe={syringe} segments={[]} />
+          <div className="result-blocked" aria-hidden="true">
+            <strong>Can't calculate yet</strong>
+            <p className="small ellipsis">
+              {problems[0] ?? ''}
+              {problems.length > 1 ? ` (+${problems.length - 1} more)` : ''}
+            </p>
+          </div>
+        </>
       ) : (
         <>
-          <SyringeGraphic syringe={syringe} segments={segments} />
-          <div className="row center gap12">
+          <SyringeGraphic syringe={syringe} segments={segments} markMl={reading.markMl} />
+          <div className="row center gap12 result-row">
             <div className="grow" aria-hidden="true">
               <div className="result-volume">
-                <AnimatedVolume ml={reading.exactMl} syringe={syringe} />
+                <Readout ml={reading.exactMl} syringe={syringe} />
               </div>
-              <div className="muted small">Pull to this • nearest mark {formatMark(reading.markMl, syringe)}</div>
+              <div className="muted small">
+                Pull to this <span className="mark-key" /> nearest mark {formatMark(reading.markMl, syringe)}
+              </div>
             </div>
             <button className="btn filled log-btn" onClick={onLogDose}>
               Log Dose
@@ -675,7 +873,7 @@ export function PresetButtons({
         <button className="btn outlined grow" onClick={() => setListOpen(true)}>
           <Icon name="bookmark" size={18} /> Presets ({presets.length})
         </button>
-        <button className="btn filled grow" onClick={() => setNaming(true)}>
+        <button className="btn outlined grow" onClick={() => setNaming(true)}>
           <Icon name="save" size={18} /> Save Preset
         </button>
       </div>
