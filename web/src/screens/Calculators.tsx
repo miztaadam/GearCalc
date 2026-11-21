@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import {
   FREQUENCY_OPTIONS,
   SYRINGE_OPTIONS,
@@ -89,9 +90,8 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         </div>
 
         {vm.compounds.map((c, index) => (
-          <section className="card" key={index}>
+          <section className="card compound" key={index} style={{ '--spine': colorAt(index) } as CSSProperties}>
             <div className="row center gap8">
-              <ColourDot color={colorAt(index)} />
               <TextField
                 label="Name"
                 value={c.name}
@@ -270,9 +270,8 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
         />
 
         {blend.peptides.map((p, idx) => (
-          <section className="card compact" key={idx}>
+          <section className="card compact compound" key={idx} style={{ '--spine': colorAt(idx) } as CSSProperties}>
             <div className="row center gap8">
-              <ColourDot color={colorAt(idx)} />
               <TextField label="Name" value={p.name} onChange={(name) => vm.updatePeptide(idx, { name })} className="w15" />
               <DecimalField label="mg" value={p.mg} onChange={(mg) => vm.updatePeptide(idx, { mg })} className="w1" />
               {blend.peptides.length > 1 && (

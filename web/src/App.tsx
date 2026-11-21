@@ -7,6 +7,7 @@ import { BlendScreen, PeptideScreen, StackScreen, type AddVialAction, type LogDo
 import { LogScreen, VialsScreen, type LogSection } from './screens/Tracker'
 import { ConfirmDialog, Icon, Segmented, Sheet, useMessages, type IconName } from './ui'
 import { trimNumber } from './logic/dose'
+import { transition } from './motion'
 
 type Destination = 'CALCULATE' | 'LOG' | 'VIALS'
 type CalculatorMode = 'STACK' | 'PEPTIDE' | 'BLEND'
@@ -39,7 +40,17 @@ const writePref = (key: string, v: string) => {
   }
 }
 
-export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeToggle: () => void }) {
+const Logo = () => (
+  <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+    <g transform="rotate(-45 16 16)">
+      <rect x="6.5" y="12" width="16" height="8" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="8" y="13.5" width="8" height="5" rx="1" fill="var(--primary)" />
+      <path d="M1.5 16h5M22.5 16h6M28.5 12.5v7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </g>
+  </svg>
+)
+
+export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeToggle: (x: number, y: number) => void }) {
   const messages = useMessages()
   const stack = useStack()
   const peptide = usePeptide()
@@ -56,7 +67,10 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
   const fileInput = useRef<HTMLInputElement>(null)
 
   const setDestination = (d: Destination) => {
-    setDestinationState(d)
+    if (d === destination) return
+    const order = DESTINATIONS.map((x) => x.value)
+    // Screens slide the way the nav reads: later tabs come in from the right.
+    transition('nav', () => setDestinationState(d), { '--vt-dir': order.indexOf(d) > order.indexOf(destination) ? '1' : '-1' })
     writePref('gc-dest', d)
   }
   const setMode = (m: CalculatorMode) => {
@@ -165,8 +179,17 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
   return (
     <div className="app">
       <header className="top-bar">
-        <h1>Dosage &amp; Cycle Manager</h1>
-        <button className="icon-btn" aria-label="Toggle theme" title="Toggle theme" onClick={onThemeToggle}>
+        <Logo />
+        <h1>GearCalc</h1>
+        <button
+          className="icon-btn"
+          aria-label="Toggle theme"
+          title="Toggle theme"
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            onThemeToggle(r.left + r.width / 2, r.top + r.height / 2)
+          }}
+        >
           <Icon name={dark ? 'sun' : 'moon'} />
         </button>
         <div className="menu-wrap">
