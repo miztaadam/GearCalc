@@ -42,7 +42,7 @@ import {
   type VialRecord,
 } from './logic/tracking'
 
-export const PALETTE = ['#00E5FF', '#A855F7', '#34D399', '#FBBF24', '#F472B6']
+export const PALETTE = ['#F2B449', '#5CC8FF', '#B48CFF', '#4FD1A1', '#FF7DA8']
 export const colorAt = (i: number) => PALETTE[i % PALETTE.length]
 
 type Undo = () => void

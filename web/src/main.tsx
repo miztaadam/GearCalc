@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { MessagesProvider } from './ui'
 import { loadDarkMode, saveDarkMode } from './logic/storage'
+import '@fontsource-variable/instrument-sans/wght.css'
+import '@fontsource/barlow-condensed/latin-500.css'
+import '@fontsource/barlow-condensed/latin-600.css'
 import './index.css'
 
 function Root() {
@@ -10,7 +13,7 @@ function Root() {
   const [dark, setDark] = useState(() => loadDarkMode() ?? true)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#121214' : '#F5F6F7')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D161E' : '#EDF1F4')
   }, [dark])
   return (
     <MessagesProvider>

@@ -128,7 +128,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         </button>
 
         {output && (
-          <SectionCard title="CUMULATIVE DRAW & SCHEDULE">
+          <SectionCard title="Cumulative draw & schedule">
             <p className="muted small">{output.totalPins} injections scheduled</p>
             {output.lines.map((line, idx) => (
               <div key={idx} className="stack gap6">
@@ -161,7 +161,7 @@ function StackLineRow({ index, line, syringe }: { index: number; line: CompoundL
           {index + 1}. {line.name}
         </strong>
         <div className="pull-to">
-          <span className="tiny muted">PULL TO</span>
+          <span className="tiny muted">Pull to</span>
           <span className="pull-volume">{formatVolume(line.reading.exactMl, syringe)}</span>
           <span className="tiny muted">Nearest mark {formatMark(line.reading.markMl, syringe)}</span>
         </div>
@@ -198,7 +198,7 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
           onDelete={vm.deletePreset}
         />
 
-        <SectionCard title="RECONSTITUTION">
+        <SectionCard title="Reconstitution">
           <TextField label="Name" value={peptide.name} onChange={(name) => vm.update({ name })} />
           <DecimalField label="Vial (mg)" value={peptide.vial} onChange={(vial) => vm.update({ vial })} />
           <DecimalField label="BAC Water (mL)" value={peptide.bac} onChange={(bac) => vm.update({ bac })} />
@@ -214,7 +214,7 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
         </SectionCard>
 
         {output && (
-          <SectionCard title="DETAILS">
+          <SectionCard title="Details">
             <p className="accent strong">{vialLastsLabel(output.weeksOfSupply)}</p>
             <p>
               Nearest mark {formatMark(output.reading.markMl, syringe)} gives {fixed(output.markDoseMcg, 0)} mcg
@@ -318,7 +318,7 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
         />
 
         {output && (
-          <SectionCard title="BLEND DETAILS">
+          <SectionCard title="Blend details">
             <div className="row between">
               <span>Doses in vial:</span>
               <strong>{formatDoseCount(output.dosesInVial)}</strong>
