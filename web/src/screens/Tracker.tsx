@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import {
   DEFAULT_FREQUENCY,
   DEFAULT_SYRINGE,
@@ -114,10 +114,18 @@ export function LogScreen({
 }) {
   const [cycleOpen, setCycleOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
+  const [sectionDir, setSectionDir] = useState(0)
+
+  const handleSectionChange = (next: LogSection) => {
+    if (next === section) return
+    const order = SECTIONS.map((s) => s.value)
+    setSectionDir(Math.sign(order.indexOf(next) - order.indexOf(section)))
+    onSectionChange(next)
+  }
 
   return (
-    <div className="screen">
-      <Segmented label="Log section" options={SECTIONS} value={section} onChange={onSectionChange} />
+    <div className={`screen ${sectionDir > 0 ? 'slide-right' : sectionDir < 0 ? 'slide-left' : ''}`}>
+      <Segmented label="Log section" options={SECTIONS} value={section} onChange={handleSectionChange} />
       {section !== 'HISTORY' && (
         <button className="btn outlined full" onClick={() => setCycleOpen(true)}>
           <Icon name="add" size={18} /> Start Cycle from Preset
@@ -265,7 +273,7 @@ function LogEntrySheet({ vm }: { vm: Tracker }) {
         )}
         <TextField label="Compound" value={draft.compound} onChange={(compound) => set({ compound })} />
         <div className="row gap10">
-          <DecimalField label="Dose" value={draft.doseAmount} onChange={(doseAmount) => set({ doseAmount })} className="w1" flagEmpty={false} />
+          <DecimalField label="Dose" value={draft.doseAmount} onChange={(doseAmount) => set({ doseAmount })} className="w1" flagEmpty={false} showError />
           <Select label="Unit" value={draft.doseUnit} options={DOSE_UNITS} optionLabel={(u) => u} onChange={(doseUnit) => set({ doseUnit })} className="w1" />
         </div>
         <DecimalField
@@ -273,6 +281,7 @@ function LogEntrySheet({ vm }: { vm: Tracker }) {
           value={draft.volumeInput}
           onChange={(volumeInput) => set({ volumeInput })}
           flagEmpty={false}
+          showError
         />
         {selectedVial && (
           <>
@@ -362,19 +371,44 @@ function WeekdayPicker({
   onSelect: (w: number) => void
   unavailable?: number
 }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const move = (fromIdx: number, step: number) => {
+    for (let offset = 1; offset <= orderedWeekdays.length; offset++) {
+      const nextIdx = (fromIdx + step * offset + orderedWeekdays.length) % orderedWeekdays.length
+      const day = orderedWeekdays[nextIdx]
+      if (day !== unavailable) {
+        onSelect(day)
+        refs.current[nextIdx]?.focus()
+        return
+      }
+    }
+  }
   return (
     <div className="stack gap4">
       <span className="label-text">{label}</span>
       <div className="weekdays" role="radiogroup" aria-label={label}>
-        {orderedWeekdays.map((w) => (
+        {orderedWeekdays.map((w, i) => (
           <button
             key={w}
+            ref={(el) => {
+              refs.current[i] = el
+            }}
             type="button"
             role="radio"
+            tabIndex={w === selected ? 0 : -1}
             aria-checked={w === selected}
             disabled={w === unavailable}
             className={w === selected ? 'selected' : ''}
             onClick={() => onSelect(w)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                e.preventDefault()
+                move(i, 1)
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                move(i, -1)
+              }
+            }}
           >
             {weekdayShort(w)}
           </button>
@@ -550,10 +584,10 @@ function ReminderSheet({ vm, onClose }: { vm: Tracker; onClose: () => void }) {
           />
         </div>
         <div className="row gap10">
-          <DecimalField label="Dose (optional)" value={doseAmount} onChange={setDoseAmount} className="w1" flagEmpty={false} />
+          <DecimalField label="Dose (optional)" value={doseAmount} onChange={setDoseAmount} className="w1" flagEmpty={false} showError />
           <Select label="Unit" value={doseUnit} options={DOSE_UNITS} optionLabel={(u) => u} onChange={setDoseUnit} className="w1" />
         </div>
-        <DecimalField label="Cycle Length (wks, optional)" value={weeks} onChange={setWeeks} flagEmpty={false} />
+        <DecimalField label="Cycle Length (wks, optional)" value={weeks} onChange={setWeeks} flagEmpty={false} showError />
         <button type="submit" className="btn filled full" disabled={!canAdd}>
           Add Reminder
         </button>
@@ -835,8 +869,8 @@ function VialSheet({ vm, draft, onClose }: { vm: Tracker; draft: VialDraft; onCl
       >
         <TextField label="Name" value={name} onChange={setName} autoFocus={!draft.name} />
         <div className="row gap10">
-          <DecimalField label="Volume (mL)" value={totalMlInput} onChange={setTotal} className="w1" flagEmpty={false} />
-          <DecimalField label="mL per Dose" value={drawMlInput} onChange={setDraw} className="w1" flagEmpty={false} />
+          <DecimalField label="Volume (mL)" value={totalMlInput} onChange={setTotal} className="w1" flagEmpty={false} showError />
+          <DecimalField label="mL per Dose" value={drawMlInput} onChange={setDraw} className="w1" flagEmpty={false} showError />
         </div>
         <Select
           label="Schedule"
@@ -850,7 +884,7 @@ function VialSheet({ vm, draft, onClose }: { vm: Tracker; draft: VialDraft; onCl
         </p>
         <div className="row gap10">
           <DateField label="Mixed or Opened" value={mixedAt} onChange={setMixedAt} className="w1" />
-          <DecimalField label="Discard after (days, optional)" value={discardInput} onChange={setDiscardInput} className="w1" flagEmpty={false} />
+          <DecimalField label="Discard after (days, optional)" value={discardInput} onChange={setDiscardInput} className="w1" flagEmpty={false} showError />
         </div>
         <button type="submit" className="btn filled full" disabled={!canAdd}>
           Add Vial
