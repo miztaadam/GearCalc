@@ -92,12 +92,6 @@ body,
 
 body {
   background-color: var(--background);
-  background-image: var(--bg-wash), radial-gradient(var(--grid-dot) 1px, transparent 1.5px);
-  background-size:
-    auto,
-    auto,
-    22px 22px;
-  background-attachment: fixed;
   color: var(--on-surface);
   font-family: var(--font-body);
   font-size: 14px;
@@ -107,7 +101,20 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-:root[data-theme='light'] body {
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--bg-wash), radial-gradient(var(--grid-dot) 1px, transparent 1.5px);
+  background-size:
+    auto,
+    auto,
+    22px 22px;
+}
+
+:root[data-theme='light'] body::before {
   background-size:
     auto,
     22px 22px;
@@ -147,6 +154,7 @@ button {
 
 .app {
   height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   max-width: var(--app-max);
@@ -162,6 +170,19 @@ button {
   padding-top: env(safe-area-inset-top);
   box-sizing: content-box;
   flex: none;
+}
+
+.theme-icon {
+  display: grid;
+  place-items: center;
+  animation: theme-spin 0.42s var(--ease-spring);
+}
+
+@keyframes theme-spin {
+  from {
+    transform: rotate(-70deg) scale(0.65);
+    opacity: 0;
+  }
 }
 
 .logo {
@@ -407,6 +428,30 @@ html.no-vt .screen {
   display: flex;
   flex-direction: column;
   animation: view-in 0.32s var(--ease-out);
+}
+
+.slide-right .calc,
+.slide-right .section-in {
+  animation: sub-right 0.28s var(--ease-out);
+}
+
+.slide-left .calc,
+.slide-left .section-in {
+  animation: sub-left 0.28s var(--ease-out);
+}
+
+@keyframes sub-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes sub-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
 }
 
 .calc-scroll {
@@ -903,6 +948,14 @@ hr {
   color: var(--error);
 }
 
+.field-error {
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--error);
+  line-height: 1.25;
+}
+
 .field input,
 .field select {
   width: 100%;
@@ -1095,6 +1148,12 @@ hr {
 .readout-unit {
   font-size: 18px;
   color: var(--primary);
+}
+
+.readout.over .readout-num,
+.readout.over .readout-unit {
+  color: var(--error);
+  text-shadow: 0 0 26px color-mix(in srgb, var(--error) 45%, transparent);
 }
 
 .result-meta {
@@ -1382,13 +1441,16 @@ button.list-main:hover {
 
 .switch span {
   position: absolute;
-  top: 6px;
-  left: 6px;
-  width: 16px;
-  height: 16px;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--on-surface-variant);
-  transition: all 0.32s var(--ease-spring);
+  transform: translateX(0) scale(0.67);
+  transition:
+    transform 0.32s var(--ease-spring),
+    background-color 0.2s;
 }
 
 .switch.on {
@@ -1398,10 +1460,7 @@ button.list-main:hover {
 }
 
 .switch.on span {
-  left: 22px;
-  top: 2px;
-  width: 24px;
-  height: 24px;
+  transform: translateX(20px) scale(1);
   background: var(--on-primary);
 }
 
@@ -1537,15 +1596,26 @@ button.list-main:hover {
 }
 
 .due-card .dot {
+  position: relative;
+}
+
+.due-card .dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--due);
   animation: pulse 1.8s ease-out infinite;
 }
 
 @keyframes pulse {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--due) 70%, transparent);
+    transform: scale(1);
+    opacity: 0.7;
   }
   to {
-    box-shadow: 0 0 0 9px transparent;
+    transform: scale(2.8);
+    opacity: 0;
   }
 }
 
@@ -1575,7 +1645,7 @@ button.list-main:hover {
   border-radius: 3px;
   background: color-mix(in srgb, var(--on-surface-variant) 22%, transparent);
   animation: pip-in 0.4s var(--ease-spring) backwards;
-  animation-delay: calc(var(--i) * 14ms);
+  animation-delay: min(calc(var(--i) * 10ms), 320ms);
 }
 
 .pip.taken {
@@ -1720,6 +1790,8 @@ progress::-moz-progress-bar {
   justify-content: center;
   pointer-events: none;
   background: var(--scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   animation: fade-out 0.24s ease-in forwards;
 }
 
@@ -1858,6 +1930,17 @@ progress::-moz-progress-bar {
   }
 }
 
+.snackbar.leaving {
+  animation: snack-out 0.22s var(--ease-in) forwards;
+}
+
+@keyframes snack-out {
+  to {
+    transform: translateY(14px) scale(0.96);
+    opacity: 0;
+  }
+}
+
 /* ── Wide screens ──────────────────────────── */
 
 /* With room to spare, the inputs take the left and the syringe becomes a standing instrument
@@ -1867,27 +1950,47 @@ progress::-moz-progress-bar {
     --app-max: 1120px;
   }
 
+  .calc-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 440px;
+    grid-template-rows: auto 1fr;
+    column-gap: 20px;
+    align-items: start;
+    padding: 4px 12px 0;
+  }
+
   .calc-wrap > .segmented {
-    width: calc(100% - 24px - 460px);
-    margin: 4px 12px 6px;
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0 0 6px;
   }
 
   .calc {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 440px;
-    gap: 20px;
-    align-items: start;
-    padding: 0 12px;
+    display: contents;
+    animation: none;
   }
 
   .calc-scroll {
+    grid-column: 1;
+    grid-row: 2;
     padding: 8px 0 24px;
+    animation: view-in 0.32s var(--ease-out);
+  }
+
+  .slide-right .calc-scroll {
+    animation: sub-right 0.28s var(--ease-out);
+  }
+
+  .slide-left .calc-scroll {
+    animation: sub-left 0.28s var(--ease-out);
   }
 
   .result-bar {
+    grid-column: 2;
+    grid-row: 1 / span 2;
     top: 8px;
     bottom: auto;
-    margin: -46px 0 0;
+    margin: 0;
     padding: 26px 24px 24px;
     gap: 14px;
     border-radius: 26px;

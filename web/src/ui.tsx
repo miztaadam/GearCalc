@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -156,6 +157,7 @@ interface Snack {
   id: number
   message: string
   undo?: () => void
+  leaving?: boolean
 }
 
 interface Messages {
@@ -174,14 +176,32 @@ export function useMessages(): Messages {
 export function MessagesProvider({ children }: { children: ReactNode }) {
   const [snack, setSnack] = useState<Snack | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const exitTimer = useRef<number | undefined>(undefined)
   const nextId = useRef(0)
 
-  const push = useCallback((message: string, undo?: () => void) => {
+  const dismiss = useCallback((id: number) => {
     window.clearTimeout(timer.current)
-    const id = ++nextId.current
-    setSnack({ id, message, undo })
-    timer.current = window.setTimeout(() => setSnack((s) => (s?.id === id ? null : s)), undo ? 8000 : 4000)
+    window.clearTimeout(exitTimer.current)
+    if (reducedMotion()) {
+      setSnack((s) => (s?.id === id ? null : s))
+      return
+    }
+    setSnack((s) => (s?.id === id ? { ...s, leaving: true } : s))
+    exitTimer.current = window.setTimeout(() => {
+      setSnack((s) => (s?.id === id ? null : s))
+    }, 220)
   }, [])
+
+  const push = useCallback(
+    (message: string, undo?: () => void) => {
+      window.clearTimeout(timer.current)
+      window.clearTimeout(exitTimer.current)
+      const id = ++nextId.current
+      setSnack({ id, message, undo })
+      timer.current = window.setTimeout(() => dismiss(id), undo ? 8000 : 4000)
+    },
+    [dismiss],
+  )
 
   const value = useRef<Messages>({
     show: (m) => push(m),
@@ -193,14 +213,14 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="snackbar-host" aria-live="polite">
         {snack && (
-          <div className={`snackbar ${snack.undo ? 'has-undo' : ''}`} key={snack.id}>
+          <div className={`snackbar ${snack.undo ? 'has-undo' : ''} ${snack.leaving ? 'leaving' : ''}`} key={snack.id}>
             <span>{snack.message}</span>
             {snack.undo && (
               <button
                 className="btn text on-snack"
                 onClick={() => {
                   snack.undo?.()
-                  setSnack(null)
+                  dismiss(snack.id)
                 }}
               >
                 Undo
@@ -227,13 +247,15 @@ interface TextFieldProps {
   onChange: (v: string) => void
   className?: string
   error?: string | null
+  showError?: boolean
   inputMode?: 'decimal' | 'text'
   autoFocus?: boolean
   placeholder?: string
 }
 
-export function TextField({ label, value, onChange, className, error, inputMode, autoFocus, placeholder }: TextFieldProps) {
+export function TextField({ label, value, onChange, className, error, showError, inputMode, autoFocus, placeholder }: TextFieldProps) {
   const id = useId()
+  const errId = showError && error ? `${id}-err` : undefined
   return (
     <div className={`field ${error ? 'has-error' : ''} ${className ?? ''}`}>
       <label htmlFor={id}>{label}</label>
@@ -245,9 +267,15 @@ export function TextField({ label, value, onChange, className, error, inputMode,
         placeholder={placeholder}
         autoComplete="off"
         aria-invalid={error ? true : undefined}
+        aria-describedby={errId}
         title={error ?? undefined}
         onChange={(e) => onChange(e.target.value)}
       />
+      {showError && error && (
+        <span id={errId} className="field-error">
+          {error}
+        </span>
+      )}
     </div>
   )
 }
@@ -258,12 +286,19 @@ export function TextField({ label, value, onChange, className, error, inputMode,
  */
 export function DecimalField({
   flagEmpty = true,
+  showError = false,
   ...props
 }: Omit<TextFieldProps, 'error' | 'inputMode'> & { flagEmpty?: boolean }) {
   const err = fieldError(props.value)
   const error = err && (flagEmpty || props.value !== '') ? err : null
   return (
-    <TextField {...props} inputMode="decimal" error={error} onChange={(v) => props.onChange(sanitizeDecimalInput(v))} />
+    <TextField
+      {...props}
+      inputMode="decimal"
+      error={error}
+      showError={showError}
+      onChange={(v) => props.onChange(sanitizeDecimalInput(v))}
+    />
   )
 }
 
@@ -375,21 +410,47 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void
   label: string
 }) {
+  const activeIndex = Math.max(0, options.findIndex((o) => o.value === value))
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const selectIndex = (nextIndex: number) => {
+    const wrapped = (nextIndex + options.length) % options.length
+    onChange(options[wrapped].value)
+    refs.current[wrapped]?.focus()
+  }
   return (
     <div
       className="segmented"
       role="tablist"
       aria-label={label}
-      style={{ '--count': options.length, '--index': Math.max(0, options.findIndex((o) => o.value === value)) } as CSSProperties}
+      style={{ '--count': options.length, '--index': activeIndex } as CSSProperties}
     >
       <span className="seg-thumb" aria-hidden="true" />
-      {options.map((o) => (
+      {options.map((o, i) => (
         <button
           key={o.value}
+          ref={(el) => {
+            refs.current[i] = el
+          }}
           role="tab"
+          tabIndex={o.value === value ? 0 : -1}
           aria-selected={o.value === value}
           className={o.value === value ? 'selected' : ''}
           onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight') {
+              e.preventDefault()
+              selectIndex(i + 1)
+            } else if (e.key === 'ArrowLeft') {
+              e.preventDefault()
+              selectIndex(i - 1)
+            } else if (e.key === 'Home') {
+              e.preventDefault()
+              selectIndex(0)
+            } else if (e.key === 'End') {
+              e.preventDefault()
+              selectIndex(options.length - 1)
+            }
+          }}
         >
           {o.label}
         </button>
@@ -467,6 +528,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       if (reducedMotion() || performance.now() - opened < 150) return
       const body = dialog.firstElementChild
       if (!body) return
+      const scrollTop = dialog.scrollTop
       const layer = document.createElement('div')
       layer.className = 'sheet-ghost'
       layer.setAttribute('aria-hidden', 'true')
@@ -489,6 +551,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       panel.appendChild(clone)
       layer.appendChild(panel)
       document.body.appendChild(layer)
+      panel.scrollTop = scrollTop
       window.setTimeout(() => layer.remove(), 260)
     }
   }, [])
@@ -596,23 +659,37 @@ export function SyringeGraphic({
   const stopper = Math.min(fillX, barrelEnd - 7)
   const filled = Math.max(0, fillX - barrelStart)
 
-  const perMajor = Math.max(1, Math.round(syringe.majorMarkMl / syringe.markMl))
-  const tickCount = Math.floor(syringe.capacityMl / syringe.markMl + EPSILON)
-  const tickLines: ReactNode[] = []
-  const labels: ReactNode[] = []
-  for (let t = 0; t <= tickCount; t++) {
-    const ml = t * syringe.markMl
-    const x = barrelStart + ml * pxPerMl
-    const major = t % perMajor === 0
-    const half = !major && perMajor % 2 === 0 && t % (perMajor / 2) === 0
-    tickLines.push(<line key={t} x1={x} y1={top + h} x2={x} y2={top + h - (major ? 9 : half ? 6.5 : 4) * tick} strokeWidth={major ? 1.1 : 0.8} />)
-    if (major)
-      labels.push(
-        <text key={t} x={x} y={top + h + (compact ? 11.5 : 13)} textAnchor="middle" className="syringe-label">
-          {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
-        </text>,
+  const targetFillPx = Math.min(totalMl, syringe.capacityMl) * pxPerMl
+  const { tickLines, labels } = useMemo(() => {
+    const perMajor = Math.max(1, Math.round(syringe.majorMarkMl / syringe.markMl))
+    const tickCount = Math.floor(syringe.capacityMl / syringe.markMl + EPSILON)
+    const nextTicks: ReactNode[] = []
+    const nextLabels: ReactNode[] = []
+    for (let t = 0; t <= tickCount; t++) {
+      const ml = t * syringe.markMl
+      const x = barrelStart + ml * pxPerMl
+      const major = t % perMajor === 0
+      const half = !major && perMajor % 2 === 0 && t % (perMajor / 2) === 0
+      nextTicks.push(
+        <line
+          key={t}
+          x1={x}
+          y1={top + h}
+          x2={x}
+          y2={top + h - (major ? 9 : half ? 6.5 : 4) * tick}
+          strokeWidth={major ? 1.1 : 0.8}
+        />,
       )
-  }
+      if (major) {
+        nextLabels.push(
+          <text key={t} x={x} y={top + h + (compact ? 11.5 : 13)} textAnchor="middle" className="syringe-label">
+            {syringe.isU100 ? fixed(ml * 100, 0) : fixed(ml, 1)}
+          </text>,
+        )
+      }
+    }
+    return { tickLines: nextTicks, labels: nextLabels }
+  }, [syringe, compact, top, h, tick, pxPerMl])
 
   return (
     <svg
@@ -682,7 +759,7 @@ export function SyringeGraphic({
             width={50}
             height={h}
             fill={`url(#${uid}-sheen)`}
-            style={{ '--travel': `${filled + 60}px` } as CSSProperties}
+            style={{ '--travel': `${targetFillPx + 60}px` } as CSSProperties}
           />
         </g>
         <g clipPath={`url(#${uid}-wet)`} stroke="#000" strokeOpacity="0.5">
@@ -766,7 +843,7 @@ export function AnimatedNumber({ value, digits }: { value: number; digits: numbe
 function Readout({ reading, syringe }: { reading: SyringeReading; syringe: SyringeOption }) {
   const [shown] = useTween([reading.exactMl])
   return (
-    <div className="grow readout" aria-hidden="true">
+    <div className={`grow readout ${reading.overCapacity ? 'over' : ''}`} aria-hidden="true">
       <div className="result-volume">
         <span className="readout-num">{syringe.isU100 ? fixed(shown * 100, 1) : fixed(shown, 3)}</span>
         <span className="readout-unit">{syringe.isU100 ? 'u' : 'mL'}</span>

@@ -61,10 +61,12 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     readPref('gc-dest', ['CALCULATE', 'LOG', 'VIALS'], 'CALCULATE'),
   )
   const [mode, setModeState] = useState<CalculatorMode>(() => readPref('gc-mode', ['STACK', 'PEPTIDE', 'BLEND'], 'STACK'))
+  const [modeDir, setModeDir] = useState(0)
   const [logSection, setLogSection] = useState<LogSection>('HISTORY')
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingRestore, setPendingRestore] = useState<Record<string, string> | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
 
   const setDestination = (d: Destination) => {
     if (d === destination) return
@@ -74,6 +76,9 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     writePref('gc-dest', d)
   }
   const setMode = (m: CalculatorMode) => {
+    if (m === mode) return
+    const order = MODES.map((x) => x.value)
+    setModeDir(Math.sign(order.indexOf(m) - order.indexOf(mode)))
     setModeState(m)
     writePref('gc-mode', m)
   }
@@ -163,9 +168,24 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
 
   useEffect(() => {
     if (!menuOpen) return
+    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    items?.[0]?.focus()
     const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
-      if (e instanceof MouseEvent && (e.target as HTMLElement).closest('.menu-wrap')) return
+      if (e instanceof KeyboardEvent) {
+        if (e.key === 'Escape') {
+          setMenuOpen(false)
+          return
+        }
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items && items.length > 0) {
+          e.preventDefault()
+          const list = Array.from(items)
+          const idx = list.indexOf(document.activeElement as HTMLButtonElement)
+          const next = (idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length
+          list[next].focus()
+        }
+        return
+      }
+      if ((e.target as HTMLElement).closest('.menu-wrap')) return
       setMenuOpen(false)
     }
     document.addEventListener('mousedown', close)
@@ -190,7 +210,9 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
             onThemeToggle(r.left + r.width / 2, r.top + r.height / 2)
           }}
         >
-          <Icon name={dark ? 'sun' : 'moon'} />
+          <span key={dark ? 'sun' : 'moon'} className="theme-icon">
+            <Icon name={dark ? 'sun' : 'moon'} />
+          </span>
         </button>
         <div className="menu-wrap">
           <button
@@ -203,7 +225,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
             <Icon name="more" />
           </button>
           {menuOpen && (
-            <div className="menu" role="menu">
+            <div ref={menuRef} className="menu" role="menu">
               <button
                 role="menuitem"
                 onClick={() => {
@@ -240,7 +262,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
 
       <main className="content">
         {destination === 'CALCULATE' && (
-          <div className="calc-wrap">
+          <div className={`calc-wrap ${modeDir > 0 ? 'slide-right' : modeDir < 0 ? 'slide-left' : ''}`}>
             <Segmented label="Calculator" options={MODES} value={mode} onChange={setMode} />
             {mode === 'STACK' && <StackScreen vm={stack} onLogDose={logDose} onAddVial={addVial} />}
             {mode === 'PEPTIDE' && <PeptideScreen vm={peptide} onLogDose={logDose} onAddVial={addVial} />}
