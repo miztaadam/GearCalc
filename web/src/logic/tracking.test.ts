@@ -408,3 +408,44 @@ describe('formatting', () => {
     expect(trimNumber(1.5)).toBe('1.5')
   })
 })
+
+describe('vial forecast edge cases', () => {
+  it('averages only the 5 most recent draws when more than 5 exist', () => {
+    const vial = vialRecord('v1', 'Test E', 10, 5, at(1), { plannedDrawMl: 0.5, plannedFrequencyLabel: twiceWeekly })
+    // 5 recent draws of 0.5 mL + 1 older outlier draw of 5.0 mL (entries are newest-first)
+    const entries = [
+      injection('6', at(6), 'Test E', '125', 'mg', 'Left glute', { vialId: 'v1', volumeMl: 0.5 }),
+      injection('5', at(5), 'Test E', '125', 'mg', 'Right glute', { vialId: 'v1', volumeMl: 0.5 }),
+      injection('4', at(4), 'Test E', '125', 'mg', 'Left delt', { vialId: 'v1', volumeMl: 0.5 }),
+      injection('3', at(3), 'Test E', '125', 'mg', 'Right delt', { vialId: 'v1', volumeMl: 0.5 }),
+      injection('2', at(2), 'Test E', '125', 'mg', 'Left quad', { vialId: 'v1', volumeMl: 0.5 }),
+      injection('1', at(1), 'Test E', '1250', 'mg', 'Right quad', { vialId: 'v1', volumeMl: 5.0 }),
+    ]
+    const f = forecastVial(vial, [], entries, at(7))
+    expect(f?.dosesLeft).toBe(10)
+  })
+
+  it('links reminder to vial via logged entry reminderId when names differ', () => {
+    const vial = vialRecord('v1', 'Testosterone Enanthate', 10, 6, at(1), { plannedDrawMl: 0.6 })
+    const reminder = reminderRecord('r1', 'Winter Bulk', daily, at(1), true)
+    const entries = [
+      injection('e1', at(2), 'Winter Bulk', '150', 'mg', 'Left glute', { vialId: 'v1', volumeMl: 0.6, reminderId: 'r1' }),
+    ]
+    const f = forecastVial(vial, [reminder], entries, at(3))
+    expect(f?.dosesLeft).toBe(10)
+    // Daily schedule -> 10 doses / 7 pins per week
+    expect(f?.weeksLeft).toBeCloseTo(10 / 7, 6)
+  })
+
+  it('returns null when planned or logged draw volume is zero or negative', () => {
+    const zeroPlanned = vialRecord('v1', 'Test E', 10, 5, at(1), { plannedDrawMl: 0, plannedFrequencyLabel: twiceWeekly })
+    expect(forecastVial(zeroPlanned, [], [], at(2))).toBeNull()
+
+    const negPlanned = vialRecord('v2', 'Test E', 10, 5, at(1), { plannedDrawMl: -0.5, plannedFrequencyLabel: twiceWeekly })
+    expect(forecastVial(negPlanned, [], [], at(2))).toBeNull()
+
+    const zeroLogged = [injection('e1', at(2), 'Test E', '100', 'mg', 'Left glute', { vialId: 'v3', volumeMl: 0 })]
+    const v3 = vialRecord('v3', 'Test E', 10, 5, at(1), { plannedDrawMl: 0.5, plannedFrequencyLabel: twiceWeekly })
+    expect(forecastVial(v3, [], zeroLogged, at(3))).toBeNull()
+  })
+})

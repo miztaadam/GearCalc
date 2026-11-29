@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -10,18 +9,23 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   EPSILON,
+  classifyWarning,
   fieldError,
   fixed,
   formatMark,
   formatVolume,
   readingWarnings,
+  recommendSyringe,
   sanitizeDecimalInput,
   type SyringeOption,
   type SyringeReading,
+  type WarningSeverity,
 } from './logic/dose'
 import { reducedMotion } from './motion'
+import { ActiveDialogContext, MessagesContext, pad2, useMessages, useSpring, useTween, type Messages } from './uiHelpers'
 
 // ────────────────────────────────────────────────
 // Icons (rounded strokes on a 24px grid; the syringe is Lucide's, ISC licence)
@@ -36,6 +40,8 @@ const PATHS = {
   more: 'M12 5h.01M12 12h.01M12 19h.01',
   left: 'M14.5 6l-6 6 6 6',
   right: 'M9.5 6l6 6-6 6',
+  up: 'M6 14.5l6-6 6 6',
+  down: 'M6 9.5l6 6 6-6',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   calendar: 'M5.5 5h13A1.5 1.5 0 0120 6.5v12a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 18.5v-12A1.5 1.5 0 015.5 5zM4 10h16M8 3v4M16 3v4',
   calculate: 'M18 2l4 4M17 7l3-3M19 9L8.7 19.3c-1 1-2.5 1-3.4 0l-.6-.6c-1-1-1-2.5 0-3.4L15 5M9 11l4 4M5 19l-3 3M14 4l6 6',
@@ -43,6 +49,10 @@ const PATHS = {
   moon: 'M20 14.2A8 8 0 019.8 4a8 8 0 1010.2 10.2z',
   sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   bell: 'M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 20.5a2 2 0 004 0',
+  edit: 'M16.5 3.5a2.1 2.1 0 013 3L8 18l-4 1 1-4L16.5 3.5z',
+  alert: 'M12 3.5L2.5 19.5h19L12 3.5zM12 9.5v4.5M12 17h.01',
+  info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
+  swap: 'M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3',
 } as const
 
 export type IconName = keyof typeof PATHS
@@ -65,92 +75,7 @@ export const Icon = ({ name, size = 20 }: { name: IconName; size?: number }) => 
 )
 
 // ────────────────────────────────────────────────
-// Motion
-// ────────────────────────────────────────────────
-
-/**
- * Eases each number from where it is now to its new target. On first render it starts from zero,
- * so the syringe fills when a calculator opens. Skipped entirely under reduced motion.
- */
-export function useTween(targets: number[], duration = 650): number[] {
-  const [values, setValues] = useState<number[]>(() => (reducedMotion() ? targets : targets.map(() => 0)))
-  const current = useRef(values)
-  const key = targets.join('|')
-  useEffect(() => {
-    if (reducedMotion()) {
-      current.current = targets
-      setValues(targets)
-      return
-    }
-    const origin = targets.map((_, i) => current.current[i] ?? 0)
-    const start = performance.now()
-    let frame = 0
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / duration)
-      const eased = 1 - Math.pow(1 - t, 4)
-      const next = targets.map((v, i) => origin[i] + (v - origin[i]) * eased)
-      current.current = next
-      setValues(next)
-      if (t < 1) frame = requestAnimationFrame(step)
-    }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, duration])
-  return values
-}
-
-/**
- * Like useTween but with a little mass: values overshoot slightly and settle, which is what makes
- * the plunger and the liquid in a vial read as physical. Not for numbers people have to read.
- */
-export function useSpring(targets: number[], stiffness = 190, damping = 19): number[] {
-  const [values, setValues] = useState<number[]>(() => (reducedMotion() ? targets : targets.map(() => 0)))
-  const pos = useRef(values)
-  const vel = useRef<number[]>([])
-  const key = targets.join('|')
-  useEffect(() => {
-    if (reducedMotion()) {
-      pos.current = targets
-      setValues(targets)
-      return
-    }
-    const scale = Math.max(1e-9, ...targets.map(Math.abs), ...pos.current.map(Math.abs))
-    vel.current.length = targets.length
-    let last = performance.now()
-    let frame = 0
-    const step = (now: number) => {
-      const dt = Math.min(0.032, (now - last) / 1000) / 2
-      last = now
-      let moving = false
-      const next = targets.map((target, i) => {
-        let x = pos.current[i] ?? 0
-        let v = vel.current[i] ?? 0
-        for (let n = 0; n < 2; n++) {
-          v += (stiffness * (target - x) - damping * v) * dt
-          x += v * dt
-        }
-        if (Math.abs(target - x) > scale * 0.0008 || Math.abs(v) > scale * 0.008) moving = true
-        else {
-          x = target
-          v = 0
-        }
-        vel.current[i] = v
-        return x
-      })
-      pos.current = next
-      setValues(next)
-      if (moving) frame = requestAnimationFrame(step)
-    }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, stiffness, damping])
-  return values
-}
-
-// ────────────────────────────────────────────────
-// Messages (snackbar with Undo)
+// Messages (Top-Layer popover snackbar with Undo, pause-on-hover/focus & dismiss)
 // ────────────────────────────────────────────────
 
 interface Snack {
@@ -158,30 +83,24 @@ interface Snack {
   message: string
   undo?: () => void
   leaving?: boolean
-}
-
-interface Messages {
-  show: (message: string) => void
-  offerUndo: (message: string, undo: () => void) => void
-}
-
-const MessagesContext = createContext<Messages | null>(null)
-
-export function useMessages(): Messages {
-  const m = useContext(MessagesContext)
-  if (!m) throw new Error('No messages provider')
-  return m
+  duration: number
 }
 
 export function MessagesProvider({ children }: { children: ReactNode }) {
   const [snack, setSnack] = useState<Snack | null>(null)
+  const [paused, setPaused] = useState(false)
+  const [activeDialog, setActiveDialog] = useState<HTMLDialogElement | null>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
   const timer = useRef<number | undefined>(undefined)
   const exitTimer = useRef<number | undefined>(undefined)
+  const startedAt = useRef<number>(0)
+  const remainingRef = useRef<number>(0)
   const nextId = useRef(0)
 
   const dismiss = useCallback((id: number) => {
     window.clearTimeout(timer.current)
     window.clearTimeout(exitTimer.current)
+    setPaused(false)
     if (reducedMotion()) {
       setSnack((s) => (s?.id === id ? null : s))
       return
@@ -192,50 +111,151 @@ export function MessagesProvider({ children }: { children: ReactNode }) {
     }, 220)
   }, [])
 
+  const scheduleDismiss = useCallback(
+    (id: number, delay: number) => {
+      window.clearTimeout(timer.current)
+      startedAt.current = Date.now()
+      remainingRef.current = delay
+      timer.current = window.setTimeout(() => dismiss(id), delay)
+    },
+    [dismiss],
+  )
+
   const push = useCallback(
     (message: string, undo?: () => void) => {
       window.clearTimeout(timer.current)
       window.clearTimeout(exitTimer.current)
       const id = ++nextId.current
-      setSnack({ id, message, undo })
-      timer.current = window.setTimeout(() => dismiss(id), undo ? 8000 : 4000)
+      const duration = undo ? 8000 : 4000
+      setPaused(false)
+      setSnack({ id, message, undo, duration })
+      scheduleDismiss(id, duration)
     },
-    [dismiss],
+    [scheduleDismiss],
   )
 
-  const value = useRef<Messages>({
-    show: (m) => push(m),
-    offerUndo: (m, u) => push(m, u),
-  }).current
+  const pauseTimer = useCallback(() => {
+    if (!snack || snack.leaving) return
+    window.clearTimeout(timer.current)
+    const elapsed = Date.now() - startedAt.current
+    remainingRef.current = Math.max(400, remainingRef.current - elapsed)
+    setPaused(true)
+  }, [snack])
+
+  const resumeTimer = useCallback(() => {
+    if (!snack || snack.leaving) return
+    setPaused(false)
+    scheduleDismiss(snack.id, remainingRef.current)
+  }, [snack, scheduleDismiss])
+
+  const snackId = snack?.id ?? null
+  const portalTarget = activeDialog && activeDialog.isConnected ? activeDialog : null
+
+  // When no modal dialog is open, promote snackbar-host via popover="manual".
+  // When a modal dialog IS open, we portal into that <dialog> so it isn't made inert by showModal().
+  useEffect(() => {
+    if (portalTarget) return
+    const host = hostRef.current
+    if (!host) return
+    const popoverHost = host as HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }
+    if (typeof popoverHost.showPopover !== 'function') return
+    if (snackId !== null) {
+      try {
+        if (host.matches(':popover-open')) popoverHost.hidePopover?.()
+        popoverHost.showPopover()
+      } catch {
+        /* fallback to fixed z-index positioning */
+      }
+    } else {
+      try {
+        if (host.matches(':popover-open')) popoverHost.hidePopover?.()
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [snackId, portalTarget])
+
+  const value = useMemo<Messages>(
+    () => ({
+      show: (m) => push(m),
+      offerUndo: (m, u) => push(m, u),
+    }),
+    [push],
+  )
+
+  const snackEl = snack && (
+    <div
+      className={`snackbar ${snack.undo ? 'has-undo' : ''} ${paused ? 'paused' : ''} ${snack.leaving ? 'leaving' : ''}`}
+      key={snack.id}
+      onMouseEnter={pauseTimer}
+      onMouseLeave={resumeTimer}
+      onFocus={pauseTimer}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resumeTimer()
+      }}
+    >
+      <span>{snack.message}</span>
+      {snack.undo && (
+        <button
+          type="button"
+          className="btn text on-snack"
+          onClick={() => {
+            snack.undo?.()
+            dismiss(snack.id)
+          }}
+        >
+          Undo
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-btn snack-close"
+        aria-label="Dismiss notification"
+        title="Dismiss"
+        onClick={() => dismiss(snack.id)}
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  )
 
   return (
     <MessagesContext.Provider value={value}>
-      {children}
-      <div className="snackbar-host" aria-live="polite">
-        {snack && (
-          <div className={`snackbar ${snack.undo ? 'has-undo' : ''} ${snack.leaving ? 'leaving' : ''}`} key={snack.id}>
-            <span>{snack.message}</span>
-            {snack.undo && (
-              <button
-                className="btn text on-snack"
-                onClick={() => {
-                  snack.undo?.()
-                  dismiss(snack.id)
-                }}
-              >
-                Undo
-              </button>
-            )}
+      <ActiveDialogContext.Provider value={setActiveDialog}>
+        {children}
+        {portalTarget ? (
+          createPortal(
+            <div className="snackbar-host in-dialog" aria-live="polite">
+              {snackEl}
+            </div>,
+            portalTarget,
+          )
+        ) : (
+          <div ref={hostRef} className="snackbar-host" popover="manual" aria-live="polite">
+            {snackEl}
           </div>
         )}
-      </div>
+      </ActiveDialogContext.Provider>
     </MessagesContext.Provider>
   )
 }
 
-export const WarningText = ({ children }: { children: ReactNode }) => (
-  <p className="warning">{children}</p>
-)
+export function WarningText({
+  children,
+  severity,
+}: {
+  children: ReactNode
+  severity?: WarningSeverity
+}) {
+  const resolved: WarningSeverity =
+    severity ?? (typeof children === 'string' ? classifyWarning(children) : 'critical')
+  return (
+    <p className={`warning warning-${resolved}`}>
+      <Icon name={resolved === 'critical' ? 'alert' : 'info'} size={15} />
+      <span>{children}</span>
+    </p>
+  )
+}
 
 // ────────────────────────────────────────────────
 // Inputs
@@ -251,25 +271,41 @@ interface TextFieldProps {
   inputMode?: 'decimal' | 'text'
   autoFocus?: boolean
   placeholder?: string
+  readOnly?: boolean
 }
 
-export function TextField({ label, value, onChange, className, error, showError, inputMode, autoFocus, placeholder }: TextFieldProps) {
+export function TextField({
+  label,
+  value,
+  onChange,
+  className,
+  error,
+  showError,
+  inputMode,
+  autoFocus,
+  placeholder,
+  readOnly,
+}: TextFieldProps) {
   const id = useId()
   const errId = showError && error ? `${id}-err` : undefined
   return (
-    <div className={`field ${error ? 'has-error' : ''} ${className ?? ''}`}>
+    <div className={`field ${error ? 'has-error' : ''} ${readOnly ? 'is-readonly' : ''} ${className ?? ''}`}>
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
         value={value}
         inputMode={inputMode}
         autoFocus={autoFocus}
+        data-autofocus={autoFocus ? '' : undefined}
         placeholder={placeholder}
+        readOnly={readOnly}
         autoComplete="off"
         aria-invalid={error ? true : undefined}
         aria-describedby={errId}
         title={error ?? undefined}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          if (!readOnly) onChange(e.target.value)
+        }}
       />
       {showError && error && (
         <span id={errId} className="field-error">
@@ -330,10 +366,9 @@ export function Select<T>({ label, value, options, optionLabel, onChange, classN
   )
 }
 
-const pad = (n: number) => String(n).padStart(2, '0')
 const toDateInput = (ms: number) => {
   const d = new Date(ms)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
 /** Native date picker. Calls back with local midnight of the chosen day. */
@@ -375,7 +410,7 @@ export function TimeField({
       <input
         id={id}
         type="time"
-        value={`${pad(hour)}:${pad(minute)}`}
+        value={`${pad2(hour)}:${pad2(minute)}`}
         onChange={(e) => {
           const [h, m] = e.target.value.split(':').map(Number)
           if (Number.isFinite(h) && Number.isFinite(m)) onChange(h, m)
@@ -388,6 +423,7 @@ export function TimeField({
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
+      type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
@@ -404,11 +440,13 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  idPrefix,
 }: {
   options: { value: T; label: string }[]
   value: T
   onChange: (v: T) => void
   label: string
+  idPrefix?: string
 }) {
   const activeIndex = Math.max(0, options.findIndex((o) => o.value === value))
   const refs = useRef<(HTMLButtonElement | null)[]>([])
@@ -428,6 +466,9 @@ export function Segmented<T extends string>({
       {options.map((o, i) => (
         <button
           key={o.value}
+          type="button"
+          id={idPrefix ? `${idPrefix}-tab-${o.value}` : undefined}
+          aria-controls={idPrefix ? `${idPrefix}-panel-${o.value}` : undefined}
           ref={(el) => {
             refs.current[i] = el
           }}
@@ -490,32 +531,51 @@ export const IconButton = ({
   label,
   onClick,
   danger,
+  disabled,
 }: {
   icon: IconName
   label: string
   onClick: () => void
   danger?: boolean
+  disabled?: boolean
 }) => (
-  <button className={`icon-btn ${danger ? 'danger' : ''}`} aria-label={label} title={label} onClick={onClick}>
+  <button
+    type="button"
+    className={`icon-btn ${danger ? 'danger' : ''}`}
+    aria-label={label}
+    title={label}
+    disabled={disabled}
+    onClick={onClick}
+  >
     <Icon name={icon} />
   </button>
 )
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
-export const formatDate = (ms: number) => dateFormat.format(new Date(ms))
-export const formatTime = (ms: number) => timeFormat.format(new Date(ms))
-export const hhmm = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`
-
 /** A modal sheet: slides up from the bottom on phones, centred on wider screens. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const titleId = useId()
   const ref = useRef<HTMLDialogElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const prevFocusRef = useRef<HTMLElement | null>(null)
+  const pointerDownOnBackdrop = useRef(false)
+  const setActiveDialog = useContext(ActiveDialogContext)
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+
+  useEffect(() => {
+    closeRef.current = onClose
+  }, [onClose])
+
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!prevFocusRef.current && active && !dialog.contains(active)) {
+      prevFocusRef.current = active
+    }
     if (!dialog.open) dialog.showModal()
+    setActiveDialog?.(dialog)
+    const auto = dialog.querySelector<HTMLElement>('[data-autofocus], [autofocus]')
+    ;(auto ?? headingRef.current)?.focus({ preventScroll: true })
     const opened = performance.now()
     const onCancel = (e: Event) => {
       e.preventDefault()
@@ -524,6 +584,15 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     dialog.addEventListener('cancel', onCancel)
     return () => {
       dialog.removeEventListener('cancel', onCancel)
+      setActiveDialog?.(null)
+      const prev = prevFocusRef.current
+      if (prev && prev.isConnected) {
+        queueMicrotask(() => {
+          if (!dialog.isConnected && prev.isConnected) {
+            prev.focus({ preventScroll: true })
+          }
+        })
+      }
       // Whoever closes a sheet just unmounts it, so the exit animation plays on a copy left behind.
       if (reducedMotion() || performance.now() - opened < 150) return
       const body = dialog.firstElementChild
@@ -554,19 +623,25 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       panel.scrollTop = scrollTop
       window.setTimeout(() => layer.remove(), 260)
     }
-  }, [])
+  }, [setActiveDialog])
   return (
     <dialog
       ref={ref}
       className="sheet"
-      aria-label={title}
+      aria-labelledby={titleId}
+      onPointerDown={(e) => {
+        pointerDownOnBackdrop.current = e.target === ref.current
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose()
+        if (e.target === ref.current && pointerDownOnBackdrop.current) onClose()
+        pointerDownOnBackdrop.current = false
       }}
     >
       <div className="sheet-body">
         <div className="sheet-head">
-          <h2>{title}</h2>
+          <h2 id={titleId} ref={headingRef} tabIndex={-1}>
+            {title}
+          </h2>
           <IconButton icon="close" label="Close" onClick={onClose} />
         </div>
         {children}
@@ -578,12 +653,14 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 export function ConfirmDialog({
   title,
   text,
+  children,
   confirmLabel,
   onConfirm,
   onCancel,
 }: {
   title: string
   text: string
+  children?: ReactNode
   confirmLabel: string
   onConfirm: () => void
   onCancel: () => void
@@ -591,11 +668,12 @@ export function ConfirmDialog({
   return (
     <Sheet title={title} onClose={onCancel}>
       <p>{text}</p>
+      {children}
       <div className="row end">
-        <button className="btn text" onClick={onCancel}>
+        <button type="button" className="btn text" onClick={onCancel}>
           Cancel
         </button>
-        <button className="btn filled" onClick={onConfirm}>
+        <button type="button" className="btn filled" onClick={onConfirm}>
           {confirmLabel}
         </button>
       </div>
@@ -648,14 +726,15 @@ export function SyringeGraphic({
 
   let fillX = barrelStart
   let spaceLeft = syringe.capacityMl
-  const rects = segments.map((s, i) => {
+  const rects: ReactNode[] = []
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i]
     const shown = Math.max(0, Math.min(animated[i] ?? 0, spaceLeft))
     const width = shown * pxPerMl
-    const r = <rect key={i} x={fillX} y={top} width={width + 0.5} height={h} fill={s.color} />
+    rects.push(<rect key={i} x={fillX} y={top} width={width + 0.5} height={h} fill={s.color} />)
     fillX += width
     spaceLeft -= shown
-    return r
-  })
+  }
   const stopper = Math.min(fillX, barrelEnd - 7)
   const filled = Math.max(0, fillX - barrelStart)
 
@@ -883,6 +962,7 @@ export function ResultBar({
   segments,
   problems,
   warnings,
+  onSelectSyringe,
   onLogDose,
 }: {
   syringe: SyringeOption
@@ -890,27 +970,27 @@ export function ResultBar({
   segments: SyringeSegment[]
   problems: string[]
   warnings?: string[]
+  onSelectSyringe?: (s: SyringeOption) => void
   onLogDose: () => void
 }) {
   // Wide screens have a standing panel with room for the full-height syringe.
   const compact = !useMediaQuery('(min-width: 1040px)')
   const activeWarnings = reading === null ? [] : (warnings ?? readingWarnings(reading, syringe))
+  const recommended = reading && onSelectSyringe ? recommendSyringe(reading.exactMl, syringe) : null
+  const warningAnnouncement = activeWarnings.length ? `. Warnings: ${activeWarnings.join(' ')}` : ''
   return (
     <div className={`result-bar ${reading === null ? 'blocked' : ''}`}>
       <p className="sr-only" aria-live="polite">
         {reading === null
-          ? `Can't calculate yet. ${problems[0] ?? ''}`
-          : `Pull to ${formatVolume(reading.exactMl, syringe)}, nearest mark ${formatMark(reading.markMl, syringe)}`}
+          ? `Can't calculate yet. ${problems.join('. ')}`
+          : `Pull to ${formatVolume(reading.exactMl, syringe)}, nearest mark ${formatMark(reading.markMl, syringe)}${warningAnnouncement}`}
       </p>
       {reading === null ? (
         <>
           <SyringeGraphic syringe={syringe} segments={[]} compact={compact} />
           <div className="result-blocked" aria-hidden="true">
             <strong>Can't calculate yet</strong>
-            <p className="small ellipsis">
-              {problems[0] ?? ''}
-              {problems.length > 1 ? ` (+${problems.length - 1} more)` : ''}
-            </p>
+            <p className="small">{problems.slice(0, 2).join(' • ')}{problems.length > 2 ? ` (+${problems.length - 2} more)` : ''}</p>
           </div>
         </>
       ) : (
@@ -918,13 +998,23 @@ export function ResultBar({
           <SyringeGraphic syringe={syringe} segments={segments} markMl={reading.markMl} compact={compact} />
           <div className="row center gap10 result-row">
             <Readout reading={reading} syringe={syringe} />
-            <button className="btn filled log-btn" onClick={onLogDose}>
+            <button type="button" className="btn filled log-btn" onClick={onLogDose}>
               Log Dose
             </button>
           </div>
           {activeWarnings.map((w) => (
             <WarningText key={w}>{w}</WarningText>
           ))}
+          {recommended && onSelectSyringe && (
+            <button
+              type="button"
+              className="btn outlined full syringe-fit-btn"
+              onClick={() => onSelectSyringe(recommended)}
+            >
+              <Icon name="swap" size={16} />
+              Switch to {recommended.label}
+            </button>
+          )}
         </>
       )}
     </div>
@@ -945,6 +1035,7 @@ export function PresetButtons({
   nameLabel,
   presets,
   unreadable,
+  activePreset,
   onSave,
   onLoad,
   onDelete,
@@ -954,6 +1045,7 @@ export function PresetButtons({
   nameLabel: string
   presets: PresetRow[]
   unreadable: number
+  activePreset?: string | null
   onSave: (name: string) => boolean
   onLoad: (name: string) => void
   onDelete: (name: string) => (() => void) | null
@@ -979,13 +1071,21 @@ export function PresetButtons({
 
   return (
     <>
-      <div className="row gap8">
-        <button className="btn outlined grow" onClick={() => setListOpen(true)}>
-          <Icon name="bookmark" size={18} /> Presets ({presets.length})
-        </button>
-        <button className="btn outlined grow" onClick={() => setNaming(true)}>
-          <Icon name="save" size={18} /> Save Preset
-        </button>
+      <div className="stack gap6">
+        <div className="row gap8">
+          <button type="button" className="btn outlined grow" onClick={() => setListOpen(true)}>
+            <Icon name="bookmark" size={18} /> Presets ({presets.length})
+          </button>
+          <button type="button" className="btn outlined grow" onClick={() => setNaming(true)}>
+            <Icon name="save" size={18} /> Save Preset
+          </button>
+        </div>
+        {activePreset && (
+          <div className="active-preset-pill" aria-label={`Active preset: ${activePreset}`}>
+            <Icon name="bookmark" size={13} />
+            <span>Loaded: <strong>{activePreset}</strong></span>
+          </div>
+        )}
       </div>
 
       {listOpen && (
@@ -994,15 +1094,19 @@ export function PresetButtons({
           {presets.length === 0 && <p className="muted">Nothing saved yet.</p>}
           <ul className="list">
             {presets.map((p) => (
-              <li key={p.name} className="list-item">
+              <li key={p.name} className={`list-item ${activePreset === p.name ? 'is-active-preset' : ''}`}>
                 <button
+                  type="button"
                   className="list-main"
                   onClick={() => {
                     onLoad(p.name)
                     setListOpen(false)
                   }}
                 >
-                  <span className="list-title">{p.name}</span>
+                  <span className="list-title">
+                    {p.name}
+                    {activePreset === p.name && <span className="status-pill">Active</span>}
+                  </span>
                   <span className="list-sub">{p.detail}</span>
                 </button>
                 <IconButton

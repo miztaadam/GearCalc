@@ -1,17 +1,23 @@
 import type { CSSProperties } from 'react'
 import {
+  EPSILON,
   FREQUENCY_OPTIONS,
   SYRINGE_OPTIONS,
   blendLastsLabel,
+  blendWarnings,
   cycleLastsLabel,
   fixed,
   formatDoseCount,
   formatMark,
   formatVolume,
   peptideLastsLabel,
+  peptideWarnings,
+  positiveOrNull,
   stackLastsLabel,
   stackLogRequest,
   stackWarnings,
+  suggestCleanBacWater,
+  trimNumber,
   vialLastsLabel,
   type CompoundLine,
   type FrequencyOption,
@@ -29,8 +35,8 @@ import {
   SectionCard,
   Select,
   TextField,
-  useMessages,
 } from '../ui'
+import { useMessages } from '../uiHelpers'
 
 export type LogDoseAction = (request: LogDoseRequest) => void
 /** Opens the Add Vial form prefilled, for when a vial is actually mixed or opened. */
@@ -40,7 +46,7 @@ const countLabel = (count: number, noun: string) => (count === 1 ? `1 ${noun}` :
 const joinDetail = (parts: (string | null)[]) => parts.filter(Boolean).join('  •  ')
 
 const AddToVialsButton = ({ onClick }: { onClick: () => void }) => (
-  <button className="btn outlined full" onClick={onClick}>
+  <button type="button" className="btn outlined full" onClick={onClick}>
     <Icon name="add" size={18} /> Add to Vials
   </button>
 )
@@ -49,7 +55,45 @@ const SyringeSelect = ({ value, onChange, className }: { value: SyringeOption; o
   <Select label="Syringe Size" value={value} options={SYRINGE_OPTIONS} optionLabel={(s) => s.label} onChange={onChange} className={className} />
 )
 
+function QuickChips({
+  label,
+  values,
+  unit,
+  current,
+  onSelect,
+}: {
+  label: string
+  values: string[]
+  unit: string
+  current: string
+  onSelect: (v: string) => void
+}) {
+  const currentNum = positiveOrNull(current)
+  return (
+    <div className="chips" role="group" aria-label={label}>
+      {values.map((v) => {
+        const selected = currentNum !== null && Math.abs(currentNum - Number(v)) < EPSILON
+        return (
+          <button
+            key={v}
+            type="button"
+            className={`chip ${selected ? 'selected' : ''}`}
+            aria-pressed={selected}
+            onClick={() => onSelect(v)}
+          >
+            {selected && <Icon name="check" size={14} />}
+            {v} {unit}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 const CONC_PRESETS = ['50', '100', '150', '200', '250', '300', '400', '500']
+const VIAL_MG_PRESETS = ['2', '5', '10']
+const BAC_ML_PRESETS = ['1', '2', '3']
+const DOSE_MCG_PRESETS = ['100', '250', '500']
 
 // ────────────────────────────────────────────────
 // Oil Stack
@@ -70,6 +114,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
             detail: joinDetail([countLabel(p.compounds.length, 'compound'), cycleLastsLabel(p)]),
           }))}
           currentLasts={output ? stackLastsLabel(output) : null}
+          activePreset={vm.activePreset}
           unreadable={vm.unreadable}
           onSave={vm.savePreset}
           onLoad={vm.loadPreset}
@@ -91,7 +136,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         </div>
 
         {vm.compounds.map((c, index) => (
-          <section className="card compound" key={index} style={{ '--spine': colorAt(index) } as CSSProperties}>
+          <section className="card compound" key={vm.compoundKeys[index] ?? index} style={{ '--spine': colorAt(index) } as CSSProperties}>
             <div className="row center gap8">
               <TextField
                 label="Name"
@@ -100,22 +145,35 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
                 className="grow"
               />
               {vm.compounds.length > 1 && (
-                <IconButton icon="close" danger label={`Remove ${c.name}`} onClick={() => vm.removeCompound(index)} />
+                <div className="row center gap4">
+                  <IconButton
+                    icon="up"
+                    label={`Move ${c.name.trim() || `Compound ${index + 1}`} up`}
+                    disabled={index === 0}
+                    onClick={() => vm.moveCompound(index, -1)}
+                  />
+                  <IconButton
+                    icon="down"
+                    label={`Move ${c.name.trim() || `Compound ${index + 1}`} down`}
+                    disabled={index === vm.compounds.length - 1}
+                    onClick={() => vm.moveCompound(index, 1)}
+                  />
+                  <IconButton
+                    icon="close"
+                    danger
+                    label={`Remove ${c.name.trim() || `Compound ${index + 1}`}`}
+                    onClick={() => vm.removeCompound(index)}
+                  />
+                </div>
               )}
             </div>
-            <div className="chips" role="group" aria-label="Common concentrations">
-              {CONC_PRESETS.map((p) => (
-                <button
-                  key={p}
-                  className={`chip ${c.conc === p ? 'selected' : ''}`}
-                  aria-pressed={c.conc === p}
-                  onClick={() => vm.updateCompound(index, { conc: p })}
-                >
-                  {c.conc === p && <Icon name="check" size={14} />}
-                  {p} mg/mL
-                </button>
-              ))}
-            </div>
+            <QuickChips
+              label="Common concentrations"
+              values={CONC_PRESETS}
+              unit="mg/mL"
+              current={c.conc}
+              onSelect={(conc) => vm.updateCompound(index, { conc })}
+            />
             <div className="row gap8">
               <DecimalField label="mg/mL" value={c.conc} onChange={(conc) => vm.updateCompound(index, { conc })} className="w1" />
               <DecimalField label="mg/week" value={c.dose} onChange={(dose) => vm.updateCompound(index, { dose })} className="w1" />
@@ -124,7 +182,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
           </section>
         ))}
 
-        <button className="btn outlined full" onClick={vm.addCompound}>
+        <button type="button" className="btn outlined full" onClick={vm.addCompound}>
           <Icon name="add" size={18} /> Add Compound
         </button>
 
@@ -132,10 +190,12 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
           <SectionCard title="Cumulative draw & schedule">
             <p className="muted small">{output.totalPins} injections scheduled</p>
             {output.lines.map((line, idx) => (
-              <div key={idx} className="stack gap6">
+              <div key={vm.compoundKeys[idx] ?? idx} className="stack gap6">
                 <StackLineRow index={idx} line={line} syringe={syringe} />
                 <AddToVialsButton
-                  onClick={() => onAddVial(line.name, vm.compounds[idx]?.vialMl ?? '', line.drawMl, vm.frequency)}
+                  onClick={() =>
+                    onAddVial(line.name.trim() || `Compound ${idx + 1}`, vm.compounds[idx]?.vialMl ?? '', line.drawMl, vm.frequency)
+                  }
                 />
               </div>
             ))}
@@ -149,6 +209,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         segments={(output?.lines ?? []).map((l, i) => ({ volumeMl: l.drawMl, color: colorAt(i) }))}
         problems={result.ok ? [] : result.problems}
         warnings={output ? stackWarnings(output, syringe) : undefined}
+        onSelectSyringe={vm.setSyringe}
         onLogDose={() => output && onLogDose(stackLogRequest(output))}
       />
     </div>
@@ -156,12 +217,16 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
 }
 
 function StackLineRow({ index, line, syringe }: { index: number; line: CompoundLine; syringe: SyringeOption }) {
+  const name = line.name.trim() || `Compound ${index + 1}`
   return (
     <div className="stack gap4">
-      <div className="row center between">
-        <strong className="grow line-name">
-          {index + 1}. {line.name}
-        </strong>
+      <div className="row center between gap8">
+        <div className="row center gap8 grow">
+          <ColourDot color={colorAt(index)} size={10} />
+          <strong className="line-name">
+            {index + 1}. {name}
+          </strong>
+        </div>
         <div className="pull-to">
           <span className="tiny muted">Pull to</span>
           <span className="pull-volume">{formatVolume(line.reading.exactMl, syringe)}</span>
@@ -185,6 +250,12 @@ function StackLineRow({ index, line, syringe }: { index: number; line: CompoundL
 export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLogDose: LogDoseAction; onAddVial: AddVialAction }) {
   const { peptide, result, syringe, frequency } = vm
   const output = result.ok ? result.value : null
+  const vialMg = positiveOrNull(peptide.vial)
+  const bacMl = positiveOrNull(peptide.bac)
+  const doseMcg = positiveOrNull(peptide.dose)
+  const cleanBac = vialMg && doseMcg ? suggestCleanBacWater(vialMg, doseMcg, syringe) : null
+  const showCleanBac = cleanBac !== null && (bacMl === null || Math.abs(cleanBac.bacMl - bacMl) > EPSILON)
+  const safeName = peptide.name.trim() || 'Peptide'
 
   return (
     <div className="calc">
@@ -194,6 +265,7 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
           nameLabel="Preset Name"
           presets={vm.presets.map((p) => ({ name: p.presetName, detail: joinDetail([`${p.dose} mcg`, peptideLastsLabel(p)]) }))}
           currentLasts={output ? vialLastsLabel(output.weeksOfSupply) : null}
+          activePreset={vm.activePreset}
           unreadable={vm.unreadable}
           onSave={vm.savePreset}
           onLoad={vm.loadPreset}
@@ -203,8 +275,48 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
         <SectionCard title="Reconstitution">
           <TextField label="Name" value={peptide.name} onChange={(name) => vm.update({ name })} />
           <DecimalField label="Vial (mg)" value={peptide.vial} onChange={(vial) => vm.update({ vial })} />
+          <QuickChips
+            label="Common vial sizes"
+            values={VIAL_MG_PRESETS}
+            unit="mg"
+            current={peptide.vial}
+            onSelect={(vial) => vm.update({ vial })}
+          />
           <DecimalField label="BAC Water (mL)" value={peptide.bac} onChange={(bac) => vm.update({ bac })} />
+          <div className="chips" role="group" aria-label="Common BAC water volumes">
+            {BAC_ML_PRESETS.map((v) => {
+              const selected = bacMl !== null && Math.abs(bacMl - Number(v)) < EPSILON
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  className={`chip ${selected ? 'selected' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => vm.update({ bac: v })}
+                >
+                  {selected && <Icon name="check" size={14} />}
+                  {v} mL
+                </button>
+              )
+            })}
+            {showCleanBac && (
+              <button
+                type="button"
+                className="chip chip-suggest"
+                onClick={() => vm.update({ bac: trimNumber(cleanBac.bacMl) })}
+              >
+                Clean mark: {trimNumber(cleanBac.bacMl)} mL → {formatMark(cleanBac.drawMl, syringe)}
+              </button>
+            )}
+          </div>
           <DecimalField label="Dose (mcg)" value={peptide.dose} onChange={(dose) => vm.update({ dose })} />
+          <QuickChips
+            label="Common doses"
+            values={DOSE_MCG_PRESETS}
+            unit="mcg"
+            current={peptide.dose}
+            onSelect={(dose) => vm.update({ dose })}
+          />
           <SyringeSelect value={syringe} onChange={(s) => vm.update({ syringeLabel: s.label })} />
           <Select
             label="Injection Frequency"
@@ -224,7 +336,7 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
             <p className="muted">
               {fixed(output.concMcgPerMl, 0)} mcg/mL • {formatDoseCount(output.dosesInVial)} in vial
             </p>
-            <AddToVialsButton onClick={() => onAddVial(peptide.name, peptide.bac, output.drawMl, frequency)} />
+            <AddToVialsButton onClick={() => onAddVial(safeName, peptide.bac, output.drawMl, frequency)} />
           </SectionCard>
         )}
       </div>
@@ -234,9 +346,11 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
         reading={output?.reading ?? null}
         segments={output ? [{ volumeMl: output.drawMl, color: 'var(--primary)' }] : []}
         problems={result.ok ? [] : result.problems}
+        warnings={output ? peptideWarnings(output, syringe) : undefined}
+        onSelectSyringe={(s) => vm.update({ syringeLabel: s.label })}
         onLogDose={() =>
           output &&
-          onLogDose({ compound: peptide.name, doseAmount: peptide.dose, doseUnit: 'mcg', volumeMl: output.drawMl })
+          onLogDose({ compound: safeName, doseAmount: peptide.dose, doseUnit: 'mcg', volumeMl: output.drawMl })
         }
       />
     </div>
@@ -251,8 +365,14 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
   const messages = useMessages()
   const { blend, result, syringe, frequency } = vm
   const output = result.ok ? result.value : null
-  const vialName = blend.peptides.map((p) => p.name).join(' + ')
+  const peptideNames = blend.peptides.map((p, i) => p.name.trim() || `Peptide ${i + 1}`)
+  const vialName = peptideNames.join(' + ')
   const indices = blend.peptides.map((_, i) => i)
+  const primaryMg = positiveOrNull(blend.peptides[blend.primaryIndex]?.mg ?? '')
+  const bacMl = positiveOrNull(blend.bacWater)
+  const targetDoseMcg = positiveOrNull(blend.targetDose)
+  const cleanBac = primaryMg && targetDoseMcg ? suggestCleanBacWater(primaryMg, targetDoseMcg, syringe) : null
+  const showCleanBac = cleanBac !== null && (bacMl === null || Math.abs(cleanBac.bacMl - bacMl) > EPSILON)
 
   return (
     <div className="calc">
@@ -265,6 +385,7 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
             detail: joinDetail([countLabel(p.peptides.length, 'peptide'), blendLastsLabel(p)]),
           }))}
           currentLasts={output ? vialLastsLabel(output.weeksOfSupply) : null}
+          activePreset={vm.activePreset}
           unreadable={vm.unreadable}
           onSave={vm.savePreset}
           onLoad={vm.loadPreset}
@@ -272,7 +393,11 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
         />
 
         {blend.peptides.map((p, idx) => (
-          <section className="card compact compound" key={idx} style={{ '--spine': colorAt(idx) } as CSSProperties}>
+          <section
+            className="card compact compound"
+            key={vm.peptideKeys[idx] ?? idx}
+            style={{ '--spine': colorAt(idx) } as CSSProperties}
+          >
             <div className="row center gap8">
               <TextField label="Name" value={p.name} onChange={(name) => vm.updatePeptide(idx, { name })} className="w15" />
               <DecimalField label="mg" value={p.mg} onChange={(mg) => vm.updatePeptide(idx, { mg })} className="w1" />
@@ -280,10 +405,13 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
                 <IconButton
                   icon="close"
                   danger
-                  label={`Remove ${p.name}`}
+                  label={`Remove ${p.name.trim() || `Peptide ${idx + 1}`}`}
                   onClick={() => {
                     const remaining = blend.peptides.filter((_, i) => i !== idx)
-                    if (vm.removePeptide(idx)) messages.show(`Dose is now based on ${remaining[0]?.name ?? ''}`)
+                    if (vm.removePeptide(idx)) {
+                      const nextName = remaining[0]?.name.trim() || 'Peptide 1'
+                      messages.show(`Dose is now based on ${nextName}`)
+                    }
                   }}
                 />
               )}
@@ -291,23 +419,56 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
           </section>
         ))}
 
-        <button className="btn outlined full" onClick={vm.addPeptide}>
+        <button type="button" className="btn outlined full" onClick={vm.addPeptide}>
           <Icon name="add" size={18} /> Add Peptide to Blend
         </button>
 
         <DecimalField label="BAC Water (mL)" value={blend.bacWater} onChange={(bacWater) => vm.update({ bacWater })} />
+        <div className="chips" role="group" aria-label="Common BAC water volumes">
+          {BAC_ML_PRESETS.map((v) => {
+            const selected = bacMl !== null && Math.abs(bacMl - Number(v)) < EPSILON
+            return (
+              <button
+                key={v}
+                type="button"
+                className={`chip ${selected ? 'selected' : ''}`}
+                aria-pressed={selected}
+                onClick={() => vm.update({ bacWater: v })}
+              >
+                {selected && <Icon name="check" size={14} />}
+                {v} mL
+              </button>
+            )
+          })}
+          {showCleanBac && (
+            <button
+              type="button"
+              className="chip chip-suggest"
+              onClick={() => vm.update({ bacWater: trimNumber(cleanBac.bacMl) })}
+            >
+              Clean mark: {trimNumber(cleanBac.bacMl)} mL → {formatMark(cleanBac.drawMl, syringe)}
+            </button>
+          )}
+        </div>
 
         <div className="row gap10">
           <Select
             label="Dose based on"
             value={blend.primaryIndex}
             options={indices}
-            optionLabel={(i) => blend.peptides[i]?.name || 'Select'}
+            optionLabel={(i) => peptideNames[i] || 'Select'}
             onChange={(primaryIndex) => vm.update({ primaryIndex })}
             className="w12"
           />
           <DecimalField label="Dose (mcg)" value={blend.targetDose} onChange={(targetDose) => vm.update({ targetDose })} className="w1" />
         </div>
+        <QuickChips
+          label="Common target doses"
+          values={DOSE_MCG_PRESETS}
+          unit="mcg"
+          current={blend.targetDose}
+          onSelect={(targetDose) => vm.update({ targetDose })}
+        />
 
         <SyringeSelect value={syringe} onChange={(s) => vm.update({ syringeLabel: s.label })} />
         <Select
@@ -330,10 +491,10 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
             </div>
             <hr />
             {output.lines.map((line, idx) => (
-              <div className="row center gap8" key={idx}>
+              <div className="row center gap8" key={vm.peptideKeys[idx] ?? idx}>
                 <ColourDot color={colorAt(idx)} />
                 <div className="grow">
-                  <div className="strong">{line.name}</div>
+                  <div className="strong">{line.name.trim() || `Peptide ${idx + 1}`}</div>
                   <div className="muted small">{fixed(line.concMcgPerMl, 0)} mcg/mL</div>
                 </div>
                 <div className="align-end">
@@ -352,9 +513,11 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
         reading={output?.reading ?? null}
         segments={output ? [{ volumeMl: output.drawMl, color: 'var(--primary)' }] : []}
         problems={result.ok ? [] : result.problems}
+        warnings={output ? blendWarnings(output, syringe) : undefined}
+        onSelectSyringe={(s) => vm.update({ syringeLabel: s.label })}
         onLogDose={() => {
           if (!output) return
-          const basis = blend.peptides[blend.primaryIndex]?.name ?? ''
+          const basis = peptideNames[blend.primaryIndex] ?? 'Peptide 1'
           onLogDose({
             compound: `${vialName} (by ${basis})`,
             doseAmount: blend.targetDose,

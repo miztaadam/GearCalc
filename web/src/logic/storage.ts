@@ -94,7 +94,9 @@ const optStr = (o: Obj, k: string, fallback: string): string => {
   return v == null ? fallback : typeof v === 'string' ? v : String(v)
 }
 const num = (o: Obj, k: string): number => {
-  const v = typeof o[k] === 'string' ? Number(o[k]) : o[k]
+  const raw = o[k]
+  if (typeof raw === 'string' && raw.trim() === '') throw new ReadError()
+  const v = typeof raw === 'string' ? Number(raw) : raw
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new ReadError()
   return v
 }
@@ -150,7 +152,7 @@ export const blendFrom = (o: Obj): SavedBlendDto => ({
   presetName: str(o, 'presetName'),
   bacWater: optStr(o, 'bacWater', '2.0'),
   targetDose: optStr(o, 'targetDose', '250'),
-  primaryIndex: typeof o.primaryIndex === 'number' ? o.primaryIndex : 0,
+  primaryIndex: typeof o.primaryIndex === 'number' && Number.isInteger(o.primaryIndex) ? o.primaryIndex : 0,
   frequencyLabel: optStr(o, 'frequencyLabel', ''),
   syringeLabel: optStr(o, 'syringeLabel', ''),
   peptides: arr(o, 'peptides').map((p): BlendPeptideDto => {
@@ -287,16 +289,20 @@ export const saveLog = (items: InjectionEntry[]) => saveJson(KEYS.log, items.map
 export const saveVials = (items: VialRecord[]) => saveJson(KEYS.vials, items.map(vialTo))
 export const saveReminders = (items: ReminderRecord[]) => saveJson(KEYS.reminders, items.map(reminderTo))
 
-export const loadCycles = () => parseList(getRaw(KEYS.savedCycles), cycleFrom)
+export const loadCycles = () => loadListKey(KEYS.savedCycles, cycleFrom)
 export const saveCycles = (items: SavedCycleDto[]) => saveJson(KEYS.savedCycles, items)
-export const loadBlends = () => parseList(getRaw(KEYS.savedBlends), blendFrom)
+export const loadBlends = () => loadListKey(KEYS.savedBlends, blendFrom)
 export const saveBlends = (items: SavedBlendDto[]) => saveJson(KEYS.savedBlends, items)
 
 /** Peptide presets are an object keyed by preset name, as on Android. */
 export function loadPeptides(): Loaded<SavedPeptideDto> {
-  const data = parse(getRaw(KEYS.savedPeptides))
+  const raw = getRaw(KEYS.savedPeptides)
+  const data = parse(raw)
   if (data === undefined) return { items: [], skipped: 0 }
-  if (!isObj(data)) return { items: [], skipped: 1 }
+  if (!isObj(data)) {
+    setRaw(`${KEYS.savedPeptides}_unreadable`, raw)
+    return { items: [], skipped: 1 }
+  }
   const items: SavedPeptideDto[] = []
   let skipped = 0
   for (const [key, value] of Object.entries(data)) {
@@ -306,6 +312,7 @@ export function loadPeptides(): Loaded<SavedPeptideDto> {
       skipped++
     }
   }
+  if (skipped > 0) setRaw(`${KEYS.savedPeptides}_unreadable`, raw)
   return { items, skipped }
 }
 
@@ -407,7 +414,24 @@ export function removeFirstByName<T>(items: T[], name: (t: T) => string, target:
 const BACKUP_FORMAT = 1
 const MAX_BACKUP_CHARS = 5_000_000
 
+const ARRAY_BACKUP_KEYS = new Set<string>([
+  KEYS.activeStack,
+  KEYS.savedCycles,
+  KEYS.savedBlends,
+  KEYS.log,
+  KEYS.vials,
+  KEYS.reminders,
+])
+
 export type BackupRead = { ok: true; values: Record<string, string> } | { ok: false; message: string }
+
+export interface BackupSummary {
+  exportedAt: number | null
+  presets: number
+  logEntries: number
+  vials: number
+  reminders: number
+}
 
 export function currentValues(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -422,7 +446,37 @@ export function buildBackup(values: Record<string, string>, exportedAtMillis: nu
   return JSON.stringify({ format: BACKUP_FORMAT, exportedAt: exportedAtMillis, data: values }, null, 2)
 }
 
-/** Only known keys holding well-formed JSON are accepted, so a stray file can't plant arbitrary settings. */
+export function parseBackupExportedAt(text: string): number | null {
+  try {
+    const root = JSON.parse(text)
+    if (isObj(root) && typeof root.exportedAt === 'number' && Number.isFinite(root.exportedAt)) {
+      return root.exportedAt
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+export function summarizeBackup(values: Record<string, string>, exportedAt: number | null = null): BackupSummary {
+  const countArray = (k: string): number => {
+    const parsed = parse(values[k] ?? null)
+    return Array.isArray(parsed) ? parsed.length : 0
+  }
+  const countObj = (k: string): number => {
+    const parsed = parse(values[k] ?? null)
+    return isObj(parsed) ? Object.keys(parsed).length : 0
+  }
+  return {
+    exportedAt,
+    presets: countArray(KEYS.savedCycles) + countArray(KEYS.savedBlends) + countObj(KEYS.savedPeptides),
+    logEntries: countArray(KEYS.log),
+    vials: countArray(KEYS.vials),
+    reminders: countArray(KEYS.reminders),
+  }
+}
+
+/** Only known keys holding well-formed JSON of the expected container type are accepted. */
 export function readBackup(text: string): BackupRead {
   if (text.length > MAX_BACKUP_CHARS) return { ok: false, message: 'That file is too large to be a backup.' }
   let root: unknown
@@ -443,7 +497,11 @@ export function readBackup(text: string): BackupRead {
     const s = typeof v === 'string' ? v : JSON.stringify(v)
     try {
       const parsed = JSON.parse(s)
-      if (typeof parsed !== 'object' || parsed === null) throw new Error()
+      if (ARRAY_BACKUP_KEYS.has(key)) {
+        if (!Array.isArray(parsed)) throw new Error()
+      } else {
+        if (!isObj(parsed)) throw new Error()
+      }
     } catch {
       return { ok: false, message: "That file isn't a valid backup." }
     }
@@ -453,6 +511,10 @@ export function readBackup(text: string): BackupRead {
   return { ok: true, values }
 }
 
-export function replaceAll(values: Record<string, string>): void {
-  for (const key of BACKUP_KEYS) setRaw(key, values[key] ?? null)
+export function replaceAll(values: Record<string, string>): boolean {
+  let ok = true
+  for (const key of BACKUP_KEYS) {
+    if (!setRaw(key, values[key] ?? null)) ok = false
+  }
+  return ok
 }

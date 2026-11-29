@@ -12,7 +12,7 @@ A browser version of the GearCalc Android app (Dosage & Cycle Manager). It has t
 | ViewModels | `MainActivity.kt`, `TrackerScreens.kt` | `src/state.ts` |
 | Screens | `*Screens.kt`, `CalendarScreen.kt`, `SharedUi.kt` | `src/screens/`, `src/ui.tsx` |
 
-The Kotlin unit tests are ported to `src/logic/*.test.ts` (95 tests).
+The Kotlin unit tests (plus web dosing-safety, backup-hardening and forecast edge-case tests) live in `src/logic/*.test.ts` (114 tests).
 
 ## Commands
 

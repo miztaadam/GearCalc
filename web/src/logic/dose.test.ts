@@ -4,9 +4,11 @@ import {
   FREQUENCY_OPTIONS,
   SYRINGE_OPTIONS,
   blendLastsLabel,
+  blendWarnings,
   calculateBlend,
   calculatePeptide,
   calculateStack,
+  classifyWarning,
   cycleLastsLabel,
   fieldError,
   formatVolume,
@@ -14,11 +16,15 @@ import {
   occurrenceDayOffset,
   parsePositive,
   peptideLastsLabel,
+  peptideWarnings,
   primaryIndexAfterRemoval,
   readSyringe,
   readingWarnings,
+  recommendSyringe,
   sanitizeDecimalInput,
+  stackLogRequest,
   stackWarnings,
+  suggestCleanBacWater,
   suggestNextSite,
   type BlendInput,
   type BlendPeptideDto,
@@ -310,5 +316,83 @@ describe('scheduling', () => {
     expect(suggestNextSite(sites, ['Left'])).toBe('Right')
     expect(suggestNextSite(sites, ['Abdomen', 'Right', 'Left', 'Right'])).toBe('Left')
     expect(suggestNextSite(sites, [])).toBe('Left')
+  })
+})
+
+describe('dosing safety & helpers', () => {
+  it('warns when a single peptide or blend dose exceeds the entire vial', () => {
+    const pep = ok(calculatePeptide('5', '2', '6000', luer3, 2.0))
+    expect(pep.dosesInVial).toBe(0)
+    const pWarnings = peptideWarnings(pep, luer3)
+    expect(pWarnings.some((w) => w.startsWith('Dose exceeds vial'))).toBe(true)
+
+    const bl = ok(calculateBlend([{ name: 'BPC', mgInput: '5' }], '2', '6000', 0, luer3, 2.0))
+    expect(bl.dosesInVial).toBe(0)
+    const bWarnings = blendWarnings(bl, luer3)
+    expect(bWarnings.some((w) => w.startsWith('Dose exceeds vial'))).toBe(true)
+  })
+
+  it('suppresses per-compound off-mark warnings when stack total is over capacity', () => {
+    const overStack: CompoundInput[] = [
+      { name: 'Test', concInput: '250', weeklyDoseInput: '500', vialMlInput: '10' }, // 1.0 mL
+      { name: 'Tiny', concInput: '250', weeklyDoseInput: '2', vialMlInput: '10' }, // 0.004 mL
+    ]
+    const result = ok(calculateStack(overStack, insulin100, twiceWeekly, '12'))
+    expect(result.total.overCapacity).toBe(true)
+    const warnings = stackWarnings(result, insulin100)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('Over capacity')
+  })
+
+  it('guards against cycle lengths too short for even one injection', () => {
+    const onceWeekly = FREQUENCY_OPTIONS[0]
+    const one: CompoundInput[] = [{ name: 'Test', concInput: '250', weeklyDoseInput: '200', vialMlInput: '10' }]
+    const res = calculateStack(one, insulin100, onceWeekly, '0.1')
+    expect(res.ok).toBe(false)
+    expect(problems(res)[0]).toContain('Length:')
+  })
+
+  it('recommends a better syringe when over capacity, too small, or off-mark', () => {
+    expect(recommendSyringe(1.6, insulin100)?.label).toBe('3.0 mL Luer')
+    expect(recommendSyringe(0.008, insulin100)?.label).toBe('0.3 mL Insulin (30u)')
+    expect(recommendSyringe(0.03, insulin100)?.label).toBe('0.3 mL Insulin (30u)')
+    expect(recommendSyringe(0.6, insulin100)).toBeNull()
+    expect(recommendSyringe(4.5, luer3)).toBeNull()
+  })
+
+  it('suggests clean-mark BAC water volumes for peptides', () => {
+    const suggestion = suggestCleanBacWater(5, 250, insulin100)
+    expect(suggestion).not.toBeNull()
+    expect(suggestion!.bacMl).toBe(2)
+    expect(suggestion!.drawMl).toBeCloseTo(0.1, 6)
+    expect(suggestCleanBacWater(5, 6000, insulin100)).toBeNull()
+    expect(suggestCleanBacWater(0, 250, insulin100)).toBeNull()
+  })
+
+  it('classifies critical vs advisory warnings', () => {
+    expect(classifyWarning("Over capacity: won't fit")).toBe('critical')
+    expect(classifyWarning('Too small to measure: below')).toBe('critical')
+    expect(classifyWarning('Dose exceeds vial contents: larger')).toBe('critical')
+    expect(classifyWarning('Tiny: too small to measure (0 at nearest mark).')).toBe('critical')
+    expect(classifyWarning('The nearest mark is 12% away from this dose.')).toBe('advisory')
+  })
+
+  it('trims and falls back blank compound names in stackLogRequest', () => {
+    const blankNames: CompoundInput[] = [
+      { name: '  Test E  ', concInput: '250', weeklyDoseInput: '250', vialMlInput: '10' },
+      { name: '   ', concInput: '200', weeklyDoseInput: '200', vialMlInput: '10' },
+    ]
+    const req = stackLogRequest(ok(calculateStack(blankNames, luer3, twiceWeekly, '12')))
+    expect(req.compound).toBe('Test E + Compound 2')
+    expect(req.vialDraws?.map(([n]) => n)).toEqual(['Test E', 'Compound 2'])
+  })
+
+  it('rejects fractional or NaN primaryIndex in calculateBlend', () => {
+    const peptides = [
+      { name: 'BPC-157', mgInput: '5' },
+      { name: 'TB-500', mgInput: '5' },
+    ]
+    expect(calculateBlend(peptides, '2', '250', 0.5, insulin100, 7).ok).toBe(false)
+    expect(calculateBlend(peptides, '2', '250', Number.NaN, insulin100, 7).ok).toBe(false)
   })
 })
