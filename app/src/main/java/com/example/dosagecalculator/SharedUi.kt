@@ -252,7 +252,8 @@ fun ResultBar(
     reading: SyringeReading?,
     segments: List<SyringeSegment>,
     problems: List<String>,
-    onLogDose: () -> Unit
+    onLogDose: () -> Unit,
+    warnings: List<String>? = null
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -302,7 +303,7 @@ fun ResultBar(
                     }
                     Button(onClick = onLogDose) { Text("Log Dose") }
                 }
-                readingWarnings(reading, syringe).forEach { WarningText(it) }
+                (warnings ?: readingWarnings(reading, syringe)).forEach { WarningText(it) }
             }
         }
     }

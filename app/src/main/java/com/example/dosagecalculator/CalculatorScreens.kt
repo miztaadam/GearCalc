@@ -287,6 +287,7 @@ fun MultiCompoundStackScreen(
                 )
             },
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
+            warnings = output?.let { stackWarnings(it, syringe) },
             onLogDose = {
                 output?.let { onLogDose(stackLogRequest(it)) }
             }

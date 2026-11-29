@@ -185,9 +185,9 @@ export const injectionFrom = (o: Obj): InjectionEntry => ({
   doseAmount: str(o, 'doseAmount'),
   doseUnit: str(o, 'doseUnit'),
   site: optStr(o, 'site', ''),
-  vialId: 'vialId' in o ? str(o, 'vialId') : null,
+  vialId: o.vialId != null ? str(o, 'vialId') : null,
   volumeMl: optNum(o, 'volumeMl'),
-  reminderId: 'reminderId' in o ? str(o, 'reminderId') : null,
+  reminderId: o.reminderId != null ? str(o, 'reminderId') : null,
   stackDraws: Array.isArray(o.stackDraws)
     ? o.stackDraws.map((d): VialDraw => {
         const dO = obj(d)
@@ -220,7 +220,7 @@ export const vialFrom = (o: Obj): VialRecord => ({
   mixedAtMillis: num(o, 'mixedAt'),
   discardAtMillis: optNum(o, 'discardAt'),
   plannedDrawMl: optNum(o, 'plannedDrawMl'),
-  plannedFrequencyLabel: 'plannedFrequencyLabel' in o ? str(o, 'plannedFrequencyLabel') : null,
+  plannedFrequencyLabel: o.plannedFrequencyLabel != null ? str(o, 'plannedFrequencyLabel') : null,
 })
 
 export const vialTo = (v: VialRecord): Obj => {
@@ -246,7 +246,7 @@ export const reminderFrom = (o: Obj): ReminderRecord => ({
   doseAmount: optStr(o, 'doseAmount', ''),
   doseUnit: optStr(o, 'doseUnit', 'mg'),
   cycleWeeks: optNum(o, 'cycleWeeks'),
-  presetName: 'presetName' in o ? str(o, 'presetName') : null,
+  presetName: o.presetName != null ? str(o, 'presetName') : null,
   weekOffsets: Array.isArray(o.weekOffsets) ? o.weekOffsets.map(Number).filter(Number.isFinite) : [],
 })
 
@@ -433,7 +433,7 @@ export function readBackup(text: string): BackupRead {
   }
   if (!isObj(root)) return { ok: false, message: "That file isn't a valid backup." }
   const format = typeof root.format === 'number' ? root.format : -1
-  if (format === -1) return { ok: false, message: "That file isn't a Dosage Calculator backup." }
+  if (!Number.isInteger(format) || format < 1) return { ok: false, message: "That file isn't a Dosage Calculator backup." }
   if (format > BACKUP_FORMAT) return { ok: false, message: 'That backup came from a newer version of the app.' }
   if (!isObj(root.data)) return { ok: false, message: "That file isn't a valid backup." }
   const values: Record<string, string> = {}

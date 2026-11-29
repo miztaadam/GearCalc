@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -159,8 +160,67 @@ class StorageAndTrackingTest {
     fun malformedBackupsAreRejected() {
         assertTrue(readBackup("not json", keys) is BackupRead.Failed)
         assertTrue(readBackup("{}", keys) is BackupRead.Failed)
+        assertTrue(readBackup("""{"format":0,"data":{"log":"[]"}}""", keys) is BackupRead.Failed)
+        assertTrue(readBackup("""{"format":-2,"data":{"log":"[]"}}""", keys) is BackupRead.Failed)
         assertTrue(readBackup("""{"format":99,"data":{}}""", keys) is BackupRead.Failed)
         assertTrue(readBackup("""{"format":1,"data":{"other":"[]"}}""", keys) is BackupRead.Failed)
         assertTrue(readBackup("""{"format":1,"data":{"log":"not json"}}""", keys) is BackupRead.Failed)
+    }
+
+    @Test
+    fun explicitJsonNullsOnOptionalFieldsDoNotDropRecords() {
+        val entry = injectionFromJson(
+            JSONObject("""{"id":"1","takenAt":1000,"compound":"Test","doseAmount":"100","doseUnit":"mg","site":"","vialId":null,"volumeMl":null,"reminderId":null}""")
+        )
+        assertNull(entry.vialId)
+        assertNull(entry.volumeMl)
+        assertNull(entry.reminderId)
+
+        val vial = vialFromJson(
+            JSONObject("""{"id":"v1","name":"Test","totalMl":10,"remainingMl":9,"mixedAt":1000,"discardAt":null,"plannedDrawMl":null,"plannedFrequencyLabel":null}""")
+        )
+        assertNull(vial.discardAtMillis)
+        assertNull(vial.plannedDrawMl)
+        assertNull(vial.plannedFrequencyLabel)
+
+        val reminder = reminderFromJson(
+            JSONObject("""{"id":"r1","label":"Test","frequencyLabel":"Daily (ED)","startMillis":1000,"enabled":true,"cycleWeeks":null,"presetName":null}""")
+        )
+        assertNull(reminder.cycleWeeks)
+        assertNull(reminder.presetName)
+    }
+
+    @Test
+    fun sharedCrossPlatformBackupFixtureParsesCleanly() {
+        val fixture = File("../fixtures/backup-v1.json").takeIf { it.exists() }
+            ?: File("fixtures/backup-v1.json")
+        val read = readBackup(fixture.readText(), StorageHelper.backupKeys.toSet())
+        assertTrue(read is BackupRead.Valid)
+        val values = (read as BackupRead.Valid).values
+
+        val cycles = parseJsonList(values["saved_cycles_list"], StorageHelper::cycleFromJson)
+        assertEquals(0, cycles.skipped)
+        assertEquals("Winter Bulk", cycles.items.single().cycleName)
+
+        val blends = parseJsonList(values["saved_blend_presets_v2"], StorageHelper::blendFromJson)
+        assertEquals(0, blends.skipped)
+        assertEquals("Wolverine", blends.items.single().presetName)
+
+        val peptides = StorageHelper.parsePeptides(values["saved_peptide_presets"])
+        assertEquals(0, peptides.skipped)
+        assertEquals("Recovery", peptides.items.single().presetName)
+
+        val log = parseJsonList(values[TrackingStore.KEY_LOG], ::injectionFromJson)
+        assertEquals(0, log.skipped)
+        assertNull(log.items.single().vialId)
+        assertEquals("r1", log.items.single().reminderId)
+
+        val vials = parseJsonList(values[TrackingStore.KEY_VIALS], ::vialFromJson)
+        assertEquals(0, vials.skipped)
+        assertNull(vials.items.single().discardAtMillis)
+
+        val reminders = parseJsonList(values[TrackingStore.KEY_REMINDERS], ::reminderFromJson)
+        assertEquals(0, reminders.skipped)
+        assertEquals(listOf(0, 3), reminders.items.single().weekOffsets)
     }
 }

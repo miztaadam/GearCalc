@@ -101,11 +101,9 @@ export function useStack() {
   const reload = () => {
     const settings = store.loadStackSettings()
     setCompoundsState(store.loadActiveStack() ?? [{ name: 'Testosterone E', conc: '250', dose: '300', vialMl: '10' }])
-    if (settings) {
-      setSyringeState(syringeFor(settings.syringeLabel) ?? DEFAULT_SYRINGE)
-      setFrequencyState(frequencyFor(settings.frequencyLabel) ?? DEFAULT_FREQUENCY)
-      setCycleWeeksState(settings.lengthWeeks)
-    }
+    setSyringeState(syringeFor(settings?.syringeLabel) ?? DEFAULT_SYRINGE)
+    setFrequencyState(frequencyFor(settings?.frequencyLabel) ?? DEFAULT_FREQUENCY)
+    setCycleWeeksState(settings?.lengthWeeks ?? '12')
     const loaded = store.loadCycles()
     setPresets(loaded.items)
     setUnreadable(loaded.skipped)
@@ -171,7 +169,10 @@ export function useStack() {
       if (!removed) return null
       store.saveCycles(next)
       setPresets(next)
+      let undone = false
       return () => {
+        if (undone) return
+        undone = true
         const current = store.loadCycles().items
         const restored = store.upsertByName(current, (p) => p.cycleName, removed)
         store.saveCycles(restored)
@@ -260,7 +261,10 @@ export function usePeptide() {
       const next = presets.filter((p) => p !== removed)
       store.savePeptides(next)
       setLoaded({ items: next, skipped: loaded.skipped })
+      let undone = false
       return () => {
+        if (undone) return
+        undone = true
         const current = store.loadPeptides()
         const restored = [...current.items.filter((p) => p.presetName !== name), removed]
         store.savePeptides(restored)
@@ -375,7 +379,10 @@ export function useBlend() {
       if (!removed) return null
       store.saveBlends(next)
       setLoaded({ items: next, skipped: loaded.skipped })
+      let undone = false
       return () => {
+        if (undone) return
+        undone = true
         const current = store.loadBlends()
         const restored = store.upsertByName(current.items, (p) => p.presetName, removed)
         store.saveBlends(restored)
@@ -434,10 +441,20 @@ export function useTracker(presets: SavedCycleDto[]) {
 
   const updateVial = (id: string, change: (v: VialRecord) => VialRecord) =>
     commit({ vials: dataRef.current.vials.map((v) => (v.id === id ? change(v) : v)) })
-  const applyDraws = (entry: InjectionEntry) =>
-    draws(entry).forEach((d) => updateVial(d.vialId, (v) => afterDraw(v, d.volumeMl)))
-  const restoreVolume = (entry: InjectionEntry) =>
-    draws(entry).forEach((d) => updateVial(d.vialId, (v) => afterRestore(v, d.volumeMl)))
+  const applyVialChanges = (entry: InjectionEntry, change: (v: VialRecord, ml: number) => VialRecord) => {
+    const entryDraws = draws(entry)
+    if (entryDraws.length === 0) return
+    const nextVials = dataRef.current.vials.map((v) => {
+      let updated = v
+      for (const d of entryDraws) {
+        if (d.vialId === updated.id) updated = change(updated, d.volumeMl)
+      }
+      return updated
+    })
+    commit({ vials: nextVials })
+  }
+  const applyDraws = (entry: InjectionEntry) => applyVialChanges(entry, afterDraw)
+  const restoreVolume = (entry: InjectionEntry) => applyVialChanges(entry, afterRestore)
 
   const presetFor = (r: ReminderRecord): SavedCycleDto | undefined =>
     r.presetName ? presets.find((p) => p.cycleName.toLowerCase() === r.presetName!.toLowerCase()) : undefined
@@ -574,8 +591,11 @@ export function useTracker(presets: SavedCycleDto[]) {
     deleteEntry: (entry: InjectionEntry): Undo => {
       commit({ entries: dataRef.current.entries.filter((e) => e.id !== entry.id) })
       restoreVolume(entry)
+      let undone = false
       return () => {
-        commit({ entries: [...dataRef.current.entries, entry] })
+        if (undone) return
+        undone = true
+        commit({ entries: [...dataRef.current.entries.filter((e) => e.id !== entry.id), entry] })
         applyDraws(entry)
       }
     },
@@ -592,7 +612,12 @@ export function useTracker(presets: SavedCycleDto[]) {
     recordDraw: (vial: VialRecord, ml: number) => updateVial(vial.id, (v) => afterDraw(v, ml)),
     deleteVial: (vial: VialRecord): Undo => {
       commit({ vials: dataRef.current.vials.filter((v) => v.id !== vial.id) })
-      return () => commit({ vials: [...dataRef.current.vials, vial] })
+      let undone = false
+      return () => {
+        if (undone) return
+        undone = true
+        commit({ vials: [...dataRef.current.vials.filter((v) => v.id !== vial.id), vial] })
+      }
     },
     addReminder: (
       label: string,
@@ -624,7 +649,12 @@ export function useTracker(presets: SavedCycleDto[]) {
       commit({ reminders: dataRef.current.reminders.map((it) => (it.id === r.id ? { ...it, enabled } : it)) }),
     deleteReminder: (r: ReminderRecord): Undo => {
       commit({ reminders: dataRef.current.reminders.filter((it) => it.id !== r.id) })
-      return () => commit({ reminders: [...dataRef.current.reminders, r] })
+      let undone = false
+      return () => {
+        if (undone) return
+        undone = true
+        commit({ reminders: [...dataRef.current.reminders.filter((it) => it.id !== r.id), r] })
+      }
     },
   }
 }

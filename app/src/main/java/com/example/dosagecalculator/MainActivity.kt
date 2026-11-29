@@ -126,11 +126,10 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
     fun reload() {
         compounds.clear()
         compounds.addAll(StorageHelper.loadActiveStack(app, palette))
-        StorageHelper.loadStackSettings(app)?.let { settings ->
-            syringeOptions.find { it.label == settings.syringeLabel }?.let { selectedSyringe = it }
-            frequencies.find { it.label == settings.frequencyLabel }?.let { selectedFrequency = it }
-            cycleWeeksInput = settings.lengthWeeks
-        }
+        val settings = StorageHelper.loadStackSettings(app)
+        selectedSyringe = syringeOptions.find { it.label == settings?.syringeLabel } ?: DEFAULT_SYRINGE
+        selectedFrequency = frequencies.find { it.label == settings?.frequencyLabel } ?: DEFAULT_FREQUENCY
+        cycleWeeksInput = settings?.lengthWeeks ?: "12"
         refreshPresets()
     }
 
@@ -214,9 +213,13 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePreset(cycleName: String): (() -> Unit)? {
         val removed = StorageHelper.deleteCyclePreset(app, cycleName) ?: return null
         refreshPresets()
+        var undone = false
         return {
-            StorageHelper.restoreCyclePreset(app, removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                StorageHelper.restoreCyclePreset(app, removed)
+                refreshPresets()
+            }
         }
     }
 }
@@ -253,7 +256,17 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reload() {
-        StorageHelper.loadActivePeptide(app)?.let(::apply)
+        val active = StorageHelper.loadActivePeptide(app)
+        if (active != null) {
+            apply(active)
+        } else {
+            peptideName = "BPC-157"
+            vialMgInput = "5"
+            bacWaterMlInput = "2.0"
+            desiredDoseMcgInput = "250"
+            selectedSyringe = DEFAULT_SYRINGE
+            selectedFrequency = DEFAULT_FREQUENCY
+        }
         refreshPresets()
     }
 
@@ -306,9 +319,13 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
     fun deletePreset(presetName: String): (() -> Unit)? {
         val removed = StorageHelper.deletePeptidePreset(app, presetName) ?: return null
         refreshPresets()
+        var undone = false
         return {
-            StorageHelper.restorePeptidePreset(app, presetName, removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                StorageHelper.restorePeptidePreset(app, presetName, removed)
+                refreshPresets()
+            }
         }
     }
 }
@@ -349,9 +366,15 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
         val active = StorageHelper.loadActiveBlend(app)
         if (active != null && active.peptides.isNotEmpty()) {
             apply(active)
-        } else if (blendPeptides.isEmpty()) {
+        } else {
+            blendPeptides.clear()
             blendPeptides.add(BlendPeptideState("BPC-157", "5", PALETTE[0]))
             blendPeptides.add(BlendPeptideState("TB-500", "5", PALETTE[1]))
+            bacWaterMlInput = "2.0"
+            targetDoseInput = "250"
+            primaryIndex = 0
+            selectedFrequency = DEFAULT_FREQUENCY
+            selectedSyringe = DEFAULT_SYRINGE
         }
         refreshPresets()
     }
@@ -428,9 +451,13 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePreset(presetName: String): (() -> Unit)? {
         val removed = StorageHelper.deleteBlendPreset(app, presetName) ?: return null
         refreshPresets()
+        var undone = false
         return {
-            StorageHelper.restoreBlendPreset(app, removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                StorageHelper.restoreBlendPreset(app, removed)
+                refreshPresets()
+            }
         }
     }
 }
@@ -454,6 +481,10 @@ class MainActivity : FragmentActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     onAuthenticated()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    enablingLock = false
                 }
             }
         )

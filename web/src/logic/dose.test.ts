@@ -18,6 +18,7 @@ import {
   readSyringe,
   readingWarnings,
   sanitizeDecimalInput,
+  stackWarnings,
   suggestNextSite,
   type BlendInput,
   type BlendPeptideDto,
@@ -253,6 +254,26 @@ describe('stack', () => {
   it('blank vial is invalid, not assumed to be ten mL', () => {
     const blankVial: CompoundInput[] = [{ name: 'A', concInput: '250', weeklyDoseInput: '300', vialMlInput: '' }]
     expect(problems(calculateStack(blankVial, luer3, twiceWeekly, '12'))).toEqual(['A vial: Required'])
+  })
+
+  it('warns when a compound in a stack is too small to measure on the syringe', () => {
+    const tinySecond: CompoundInput[] = [
+      { name: 'Test', concInput: '250', weeklyDoseInput: '200', vialMlInput: '10' }, // 0.40 mL
+      { name: 'Tiny', concInput: '250', weeklyDoseInput: '2', vialMlInput: '10' },   // 0.004 mL
+    ]
+    const result = ok(calculateStack(tinySecond, luer3, twiceWeekly, '12'))
+    const warnings = stackWarnings(result, luer3)
+    expect(warnings.some((w) => w.includes('Tiny') && w.includes('too small'))).toBe(true)
+  })
+
+  it('warns when a compound in a stack is significantly off the nearest mark', () => {
+    const offMarkSecond: CompoundInput[] = [
+      { name: 'Test', concInput: '250', weeklyDoseInput: '200', vialMlInput: '10' }, // 0.40 mL
+      { name: 'Deca', concInput: '200', weeklyDoseInput: '60', vialMlInput: '10' },  // 0.15 mL -> rounds to 0.50 (0.10 mL, 33% off)
+    ]
+    const result = ok(calculateStack(offMarkSecond, luer3, twiceWeekly, '12'))
+    const warnings = stackWarnings(result, luer3)
+    expect(warnings.some((w) => w.includes('Deca') && w.includes('33%'))).toBe(true)
   })
 })
 

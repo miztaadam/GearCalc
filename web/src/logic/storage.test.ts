@@ -1,5 +1,6 @@
 // Port of app/src/test/.../StorageAndTrackingTest.kt (preset names, reading saved data, JSON
 // round trips, backup) plus the JSON round-trip tests from ScheduleTest.kt.
+import backupFixture from '../../../fixtures/backup-v1.json?raw'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InjectionEntry, ReminderRecord, VialRecord } from './tracking'
 import {
@@ -8,12 +9,17 @@ import {
   buildBackup,
   injectionFrom,
   injectionTo,
+  loadBlends,
   loadCycles,
+  loadLog,
   loadPeptides,
+  loadReminders,
+  loadVials,
   readBackup,
   reminderFrom,
   reminderTo,
   removeFirstByName,
+  replaceAll,
   setRaw,
   upsertByName,
   vialFrom,
@@ -208,8 +214,46 @@ describe('backup', () => {
   it('malformed backups are rejected', () => {
     expect(readBackup('not json').ok).toBe(false)
     expect(readBackup('{}').ok).toBe(false)
+    expect(readBackup('{"format":0,"data":{"injection_log":"[]"}}').ok).toBe(false)
+    expect(readBackup('{"format":-2,"data":{"injection_log":"[]"}}').ok).toBe(false)
+    expect(readBackup('{"format":1.5,"data":{"injection_log":"[]"}}').ok).toBe(false)
     expect(readBackup('{"format":99,"data":{}}').ok).toBe(false)
     expect(readBackup('{"format":1,"data":{"other":"[]"}}').ok).toBe(false)
     expect(readBackup(`{"format":1,"data":{"${KEYS.log}":"not json"}}`).ok).toBe(false)
+  })
+
+  it('explicit JSON nulls on optional fields do not drop records', () => {
+    const entry = injectionFrom(
+      JSON.parse('{"id":"1","takenAt":1000,"compound":"Test","doseAmount":"100","doseUnit":"mg","site":"","vialId":null,"volumeMl":null,"reminderId":null}'),
+    )
+    expect(entry.vialId).toBeNull()
+    expect(entry.volumeMl).toBeNull()
+    expect(entry.reminderId).toBeNull()
+
+    const vial = vialFrom(
+      JSON.parse('{"id":"v1","name":"Test","totalMl":10,"remainingMl":9,"mixedAt":1000,"discardAt":null,"plannedDrawMl":null,"plannedFrequencyLabel":null}'),
+    )
+    expect(vial.discardAtMillis).toBeNull()
+    expect(vial.plannedDrawMl).toBeNull()
+    expect(vial.plannedFrequencyLabel).toBeNull()
+
+    const reminder = reminderFrom(
+      JSON.parse('{"id":"r1","label":"Test","frequencyLabel":"Daily (ED)","startMillis":1000,"enabled":true,"cycleWeeks":null,"presetName":null}'),
+    )
+    expect(reminder.cycleWeeks).toBeNull()
+    expect(reminder.presetName).toBeNull()
+  })
+
+  it('shared cross-platform backup fixture restores cleanly', () => {
+    const read = readBackup(backupFixture)
+    expect(read.ok).toBe(true)
+    if (!read.ok) return
+    replaceAll(read.values)
+    expect(loadCycles()).toMatchObject({ skipped: 0, items: [{ cycleName: 'Winter Bulk' }] })
+    expect(loadBlends()).toMatchObject({ skipped: 0, items: [{ presetName: 'Wolverine' }] })
+    expect(loadPeptides()).toMatchObject({ skipped: 0, items: [{ presetName: 'Recovery' }] })
+    expect(loadLog()).toMatchObject({ skipped: 0, items: [{ id: 'e1', vialId: null, reminderId: 'r1' }] })
+    expect(loadVials()).toMatchObject({ skipped: 0, items: [{ id: 'v1', discardAtMillis: null }] })
+    expect(loadReminders()).toMatchObject({ skipped: 0, items: [{ id: 'r1', weekOffsets: [0, 3] }] })
   })
 })
