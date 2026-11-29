@@ -141,12 +141,27 @@ export const trimNumber = (value: number): string =>
 export const formatMark = (volumeMl: number, syringe: SyringeOption): string =>
   syringe.isU100 ? `${fixed(volumeMl * 100, 0)} u` : `${fixed(volumeMl, 1)} mL`
 
+export type WarningSeverity = 'critical' | 'advisory'
+
+export function classifyWarning(warning: string): WarningSeverity {
+  if (
+    warning.startsWith('Over capacity') ||
+    warning.startsWith('Too small to measure') ||
+    warning.startsWith('Dose exceeds vial') ||
+    warning.includes('(0 at nearest mark)')
+  ) {
+    return 'critical'
+  }
+  return 'advisory'
+}
+
 export function readingWarnings(reading: SyringeReading, syringe: SyringeOption): string[] {
   const warnings: string[] = []
   if (reading.overCapacity) {
     warnings.push(
       `Over capacity: won't fit in a ${syringe.label}. Split the dose or use a larger syringe.`,
     )
+    return warnings
   }
   if (reading.belowSmallestMark) {
     warnings.push('Too small to measure: below the smallest mark on this syringe.')
@@ -156,10 +171,26 @@ export function readingWarnings(reading: SyringeReading, syringe: SyringeOption)
   return warnings
 }
 
+export function peptideWarnings(result: PeptideResult, syringe: SyringeOption): string[] {
+  const warnings: string[] = []
+  if (result.dosesInVial === 0) {
+    warnings.push('Dose exceeds vial contents: this draw is larger than the entire reconstituted vial.')
+  }
+  return [...warnings, ...readingWarnings(result.reading, syringe)]
+}
+
+export function blendWarnings(result: BlendResult, syringe: SyringeOption): string[] {
+  const warnings: string[] = []
+  if (result.dosesInVial === 0) {
+    warnings.push('Dose exceeds vial contents: this draw is larger than the entire reconstituted vial.')
+  }
+  return [...warnings, ...readingWarnings(result.reading, syringe)]
+}
+
 /** Total-volume warnings plus per-compound mark warnings for multi-compound stacks. */
 export function stackWarnings(result: StackResult, syringe: SyringeOption): string[] {
   const warnings = readingWarnings(result.total, syringe)
-  if (result.lines.length <= 1) return warnings
+  if (result.total.overCapacity || result.lines.length <= 1) return warnings
   for (let i = 0; i < result.lines.length; i++) {
     const line = result.lines[i]
     const label = line.name.trim() || `Compound ${i + 1}`
@@ -173,6 +204,67 @@ export function stackWarnings(result: StackResult, syringe: SyringeOption): stri
     }
   }
   return warnings
+}
+
+/**
+ * Recommends a better syringe when the current one is over capacity, below its smallest mark,
+ * or more than 5% off the nearest printed mark. Returns null if the current syringe is already suitable
+ * or no available syringe improves on it.
+ */
+export function recommendSyringe(volumeMl: number, current: SyringeOption): SyringeOption | null {
+  if (!Number.isFinite(volumeMl) || volumeMl <= 0) return null
+  const curReading = readSyringe(volumeMl, current)
+  const curErr = offMarkFraction(curReading)
+  const needsSwitch = curReading.overCapacity || curReading.belowSmallestMark || curErr > OFF_MARK_WARNING_FRACTION
+  if (!needsSwitch) return null
+
+  const candidates = SYRINGE_OPTIONS.filter((s) => {
+    const r = readSyringe(volumeMl, s)
+    return !r.overCapacity && !r.belowSmallestMark
+  })
+  if (candidates.length === 0) return null
+
+  candidates.sort((a, b) => {
+    const errA = offMarkFraction(readSyringe(volumeMl, a))
+    const errB = offMarkFraction(readSyringe(volumeMl, b))
+    if (Math.abs(errA - errB) > 0.005) return errA - errB
+    return a.capacityMl - b.capacityMl
+  })
+  const best = candidates[0]
+  if (best.label === current.label) return null
+  if (curReading.overCapacity || curReading.belowSmallestMark) return best
+  const bestErr = offMarkFraction(readSyringe(volumeMl, best))
+  return bestErr + EPSILON < curErr ? best : null
+}
+
+const CLEAN_BAC_CANDIDATES = [1, 1.5, 2, 2.5, 3, 4, 5]
+
+/**
+ * Suggests a practical BAC water volume (mL) that lands on a clean printed syringe mark
+ * with comfortable visual resolution. Returns null if inputs are invalid or no candidate fits.
+ */
+export function suggestCleanBacWater(
+  vialMg: number,
+  doseMcg: number,
+  syringe: SyringeOption,
+): { bacMl: number; drawMl: number } | null {
+  if (!Number.isFinite(vialMg) || vialMg <= 0 || !Number.isFinite(doseMcg) || doseMcg <= 0) return null
+  const totalMcg = vialMg * 1000
+  if (doseMcg > totalMcg + EPSILON) return null
+
+  let best: { bacMl: number; drawMl: number; score: number } | null = null
+  for (const bacMl of CLEAN_BAC_CANDIDATES) {
+    const drawMl = (doseMcg * bacMl) / totalMcg
+    const r = readSyringe(drawMl, syringe)
+    if (r.overCapacity || r.belowSmallestMark) continue
+    const err = offMarkFraction(r)
+    if (err > 0.005) continue
+    // Prefer draws in a comfortable mid-barrel range (around 0.10–0.25 mL on U100, or 25% of capacity).
+    const idealMl = syringe.isU100 ? Math.min(0.15, syringe.capacityMl * 0.4) : syringe.capacityMl * 0.25
+    const score = Math.abs(drawMl - idealMl) + (drawMl < 0.05 ? 0.5 : 0)
+    if (!best || score < best.score) best = { bacMl, drawMl, score }
+  }
+  return best ? { bacMl: best.bacMl, drawMl: best.drawMl } : null
 }
 
 const wholeDoses = (totalMl: number, drawMl: number): number =>
@@ -257,7 +349,7 @@ export function calculateBlend(
   const bacWaterMl = c.positive('BAC water', bacWaterMlInput)
   const targetDoseMcg = c.positive('Target dose', targetDoseInput)
   const amountsMg = peptides.map((p) => c.positive(p.name.trim() || 'Peptide', p.mgInput))
-  if (primaryIndex < 0 || primaryIndex >= peptides.length) {
+  if (!Number.isInteger(primaryIndex) || primaryIndex < 0 || primaryIndex >= peptides.length) {
     c.problems.push('Choose which peptide the dose is based on')
   }
   if (c.problems.length) return { ok: false, problems: c.problems }
@@ -338,6 +430,7 @@ export function calculateStack(
   if (c.problems.length) return { ok: false, problems: c.problems }
 
   const totalPins = Math.floor(cycleWeeks * frequency.pinsPerWeek + EPSILON)
+  if (totalPins < 1) return { ok: false, problems: ['Length: Too short for even one injection'] }
   let runningMl = 0
   let previousMarkMl = 0
   const lines = compounds.map((compound, idx): CompoundLine => {
@@ -418,13 +511,16 @@ export interface LogDoseRequest {
 }
 
 /** One injection of the whole stack. Only a multi-compound stack needs separate vial draws. */
-export const stackLogRequest = (stack: StackResult): LogDoseRequest => ({
-  compound: stack.lines.map((l) => l.name).join(' + '),
-  doseAmount: trimNumber(stack.lines.reduce((sum, l) => sum + l.pinMg, 0)),
-  doseUnit: 'mg',
-  volumeMl: stack.total.exactMl,
-  vialDraws: stack.lines.length > 1 ? stack.lines.map((l) => [l.name, l.drawMl]) : [],
-})
+export const stackLogRequest = (stack: StackResult): LogDoseRequest => {
+  const names = stack.lines.map((l, i) => l.name.trim() || `Compound ${i + 1}`)
+  return {
+    compound: names.join(' + '),
+    doseAmount: trimNumber(stack.lines.reduce((sum, l) => sum + l.pinMg, 0)),
+    doseUnit: 'mg',
+    volumeMl: stack.total.exactMl,
+    vialDraws: stack.lines.length > 1 ? stack.lines.map((l, i) => [names[i], l.drawMl]) : [],
+  }
+}
 
 const presetInputs = (preset: SavedCycleDto): CompoundInput[] =>
   preset.compounds.map((it) => ({

@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as store from './logic/storage'
-import { nextOccurrence } from './logic/dose'
-import { reminderFrequency, totalDoses } from './logic/tracking'
+import { addDays, nextOccurrence, trimNumber } from './logic/dose'
+import { isPastDiscard, reminderFrequency, scheduledDoses, startOfDay, totalDoses } from './logic/tracking'
 import { useBlend, usePeptide, useStack, useTracker } from './state'
 import { BlendScreen, PeptideScreen, StackScreen, type AddVialAction, type LogDoseAction } from './screens/Calculators'
 import { LogScreen, VialsScreen, type LogSection } from './screens/Tracker'
-import { ConfirmDialog, Icon, Segmented, Sheet, useMessages, type IconName } from './ui'
-import { trimNumber } from './logic/dose'
+import { ConfirmDialog, Icon, MessagesProvider, Segmented, Sheet, type IconName } from './ui'
+import { formatDate, pad2, useMessages, useNow } from './uiHelpers'
 import { transition } from './motion'
 
 type Destination = 'CALCULATE' | 'LOG' | 'VIALS'
 type CalculatorMode = 'STACK' | 'PEPTIDE' | 'BLEND'
+
+const OVERDUE_LOOKBACK_DAYS = 8
 
 const DESTINATIONS: { value: Destination; label: string; icon: IconName }[] = [
   { value: 'CALCULATE', label: 'Calculate', icon: 'calculate' },
@@ -40,6 +42,11 @@ const writePref = (key: string, v: string) => {
   }
 }
 
+const backupFilename = (ms: number) => {
+  const d = new Date(ms)
+  return `gearcalc-backup-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}.json`
+}
+
 const Logo = () => (
   <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
     <g transform="rotate(-45 16 16)">
@@ -50,12 +57,22 @@ const Logo = () => (
   </svg>
 )
 
+interface PendingRestore {
+  values: Record<string, string>
+  summary: store.BackupSummary
+}
+
 export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeToggle: (x: number, y: number) => void }) {
   const messages = useMessages()
-  const stack = useStack()
-  const peptide = usePeptide()
-  const blend = useBlend()
-  const tracker = useTracker(stack.presets)
+  const now = useNow()
+  const onStorageError = useCallback(() => {
+    messages.show("Couldn't save changes to browser storage.")
+  }, [messages])
+
+  const stack = useStack(onStorageError)
+  const peptide = usePeptide(onStorageError)
+  const blend = useBlend(onStorageError)
+  const tracker = useTracker(stack.presets, onStorageError)
 
   const [destination, setDestinationState] = useState<Destination>(() =>
     readPref('gc-dest', ['CALCULATE', 'LOG', 'VIALS'], 'CALCULATE'),
@@ -64,9 +81,12 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
   const [modeDir, setModeDir] = useState(0)
   const [logSection, setLogSection] = useState<LogSection>('HISTORY')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [pendingRestore, setPendingRestore] = useState<Record<string, string> | null>(null)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const menuBtnRef = useRef<HTMLButtonElement>(null)
 
   const setDestination = (d: Destination) => {
     if (d === destination) return
@@ -83,6 +103,22 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     writePref('gc-mode', m)
   }
 
+  // Nav status badges: due doses (Log) and low/expired vials (Vials).
+  const dueCount = useMemo(() => {
+    const today = startOfDay(now)
+    return tracker.reminders
+      .filter((r) => r.enabled)
+      .flatMap((r) => scheduledDoses(r, tracker.entries, addDays(today, -OVERDUE_LOOKBACK_DAYS), addDays(today, 1), now))
+      .filter((d) => d.status === 'DUE').length
+  }, [tracker.reminders, tracker.entries, now])
+
+  const vialAlertCount = useMemo(
+    () => tracker.vials.filter((v) => isPastDiscard(v, now) || tracker.forecast(v, now)?.isLow).length,
+    [tracker, now],
+  )
+
+  const badgeFor = (d: Destination): number => (d === 'LOG' ? dueCount : d === 'VIALS' ? vialAlertCount : 0)
+
   // Keep linked reminders in step with their presets.
   const { syncPresets } = tracker
   useEffect(() => {
@@ -92,18 +128,27 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
 
   // Reminders only fire while this page is open: a browser tab can't wake itself up like an Android alarm.
   const remindersRef = useRef(tracker.reminders)
-  remindersRef.current = tracker.reminders
+  const entriesRef = useRef(tracker.entries)
+  useEffect(() => {
+    remindersRef.current = tracker.reminders
+    entriesRef.current = tracker.entries
+  }, [tracker.reminders, tracker.entries])
+
   useEffect(() => {
     let lastCheck = Date.now()
     const id = window.setInterval(() => {
-      const now = Date.now()
+      const checkNow = Date.now()
+      const fired: string[] = []
       for (const r of remindersRef.current) {
         const f = reminderFrequency(r)
         if (!r.enabled || !f) continue
         const due = nextOccurrence(r.startMillis, f.pinsPerWeek, lastCheck, totalDoses(r), r.weekOffsets)
-        if (due !== null && due <= now) {
+        if (due !== null && due <= checkNow) {
+          // Skip alerting if the dose was already logged as TAKEN.
+          const statusAtDue = scheduledDoses(r, entriesRef.current, due - 1000, due + 1000, checkNow)[0]?.status
+          if (statusAtDue === 'TAKEN') continue
           const text = [r.label, r.doseAmount.trim() ? `${r.doseAmount} ${r.doseUnit}` : null].filter(Boolean).join(': ')
-          messages.show(`Injection due: ${text}`)
+          fired.push(text)
           if ('Notification' in window && Notification.permission === 'granted') {
             try {
               new Notification('Injection reminder', { body: text, tag: r.id })
@@ -113,7 +158,10 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
           }
         }
       }
-      lastCheck = now
+      if (fired.length > 0) {
+        messages.show(`Injection due: ${fired.join(' • ')}`)
+      }
+      lastCheck = checkNow
     }, 30_000)
     return () => window.clearInterval(id)
   }, [messages])
@@ -149,18 +197,27 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
-    a.download = 'dosage-backup.json'
+    a.download = backupFilename(Date.now())
     document.body.appendChild(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  const stageBackupText = (text: string): boolean => {
+    const read = store.readBackup(text)
+    if (read.ok) {
+      const exportedAt = store.parseBackupExportedAt(text)
+      setPendingRestore({ values: read.values, summary: store.summarizeBackup(read.values, exportedAt) })
+      return true
+    }
+    messages.show(read.message)
+    return false
+  }
+
   const importBackup = async (file: File) => {
     try {
-      const read = store.readBackup(await file.text())
-      if (read.ok) setPendingRestore(read.values)
-      else messages.show(read.message)
+      stageBackupText(await file.text())
     } catch {
       messages.show("Couldn't open that file.")
     }
@@ -173,15 +230,29 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     const close = (e: MouseEvent | KeyboardEvent) => {
       if (e instanceof KeyboardEvent) {
         if (e.key === 'Escape') {
+          e.preventDefault()
+          setMenuOpen(false)
+          menuBtnRef.current?.focus()
+          return
+        }
+        if (e.key === 'Tab') {
           setMenuOpen(false)
           return
         }
-        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items && items.length > 0) {
-          e.preventDefault()
+        if (items && items.length > 0) {
           const list = Array.from(items)
           const idx = list.indexOf(document.activeElement as HTMLButtonElement)
-          const next = (idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length
-          list[next].focus()
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            const next = (idx + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length
+            list[next].focus()
+          } else if (e.key === 'Home') {
+            e.preventDefault()
+            list[0].focus()
+          } else if (e.key === 'End') {
+            e.preventDefault()
+            list[list.length - 1].focus()
+          }
         }
         return
       }
@@ -196,15 +267,42 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     }
   }, [menuOpen])
 
+  const themeLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
+
   return (
     <div className="app">
       <header className="top-bar">
         <Logo />
         <h1>GearCalc</h1>
+
+        <nav className="top-nav" aria-label="Main">
+          {DESTINATIONS.map((d) => {
+            const badge = badgeFor(d.value)
+            return (
+              <button
+                key={d.value}
+                type="button"
+                className={destination === d.value ? 'active' : ''}
+                aria-current={destination === d.value ? 'page' : undefined}
+                onClick={() => setDestination(d.value)}
+              >
+                <Icon name={d.icon} size={17} />
+                <span>{d.label}</span>
+                {badge > 0 && (
+                  <span className="nav-badge" aria-label={`${badge} alert${badge === 1 ? '' : 's'}`}>
+                    {badge > 9 ? '9+' : badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
         <button
+          type="button"
           className="icon-btn"
-          aria-label="Toggle theme"
-          title="Toggle theme"
+          aria-label={themeLabel}
+          title={themeLabel}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             onThemeToggle(r.left + r.width / 2, r.top + r.height / 2)
@@ -216,6 +314,8 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
         </button>
         <div className="menu-wrap">
           <button
+            ref={menuBtnRef}
+            type="button"
             className="icon-btn"
             aria-label="More options"
             aria-haspopup="menu"
@@ -227,6 +327,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
           {menuOpen && (
             <div ref={menuRef} className="menu" role="menu">
               <button
+                type="button"
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false)
@@ -236,6 +337,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
                 Export Backup
               </button>
               <button
+                type="button"
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false)
@@ -243,6 +345,17 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
                 }}
               >
                 Import Backup
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false)
+                  setPasteText('')
+                  setPasteOpen(true)
+                }}
+              >
+                Paste Backup JSON
               </button>
             </div>
           )}
@@ -263,10 +376,12 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
       <main className="content">
         {destination === 'CALCULATE' && (
           <div className={`calc-wrap ${modeDir > 0 ? 'slide-right' : modeDir < 0 ? 'slide-left' : ''}`}>
-            <Segmented label="Calculator" options={MODES} value={mode} onChange={setMode} />
-            {mode === 'STACK' && <StackScreen vm={stack} onLogDose={logDose} onAddVial={addVial} />}
-            {mode === 'PEPTIDE' && <PeptideScreen vm={peptide} onLogDose={logDose} onAddVial={addVial} />}
-            {mode === 'BLEND' && <BlendScreen vm={blend} onLogDose={logDose} onAddVial={addVial} />}
+            <Segmented label="Calculator" idPrefix="calc" options={MODES} value={mode} onChange={setMode} />
+            <div className="calc-panel" role="tabpanel" id={`calc-panel-${mode}`} aria-labelledby={`calc-tab-${mode}`}>
+              {mode === 'STACK' && <StackScreen vm={stack} onLogDose={logDose} onAddVial={addVial} />}
+              {mode === 'PEPTIDE' && <PeptideScreen vm={peptide} onLogDose={logDose} onAddVial={addVial} />}
+              {mode === 'BLEND' && <BlendScreen vm={blend} onLogDose={logDose} onAddVial={addVial} />}
+            </div>
           </div>
         )}
         {destination === 'LOG' && <LogScreen vm={tracker} section={logSection} onSectionChange={setLogSection} />}
@@ -274,19 +389,28 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
       </main>
 
       <nav className="bottom-nav" aria-label="Main">
-        {DESTINATIONS.map((d) => (
-          <button
-            key={d.value}
-            className={destination === d.value ? 'active' : ''}
-            aria-current={destination === d.value ? 'page' : undefined}
-            onClick={() => setDestination(d.value)}
-          >
-            <span className="nav-pill">
-              <Icon name={d.icon} />
-            </span>
-            {d.label}
-          </button>
-        ))}
+        {DESTINATIONS.map((d) => {
+          const badge = badgeFor(d.value)
+          return (
+            <button
+              key={d.value}
+              type="button"
+              className={destination === d.value ? 'active' : ''}
+              aria-current={destination === d.value ? 'page' : undefined}
+              onClick={() => setDestination(d.value)}
+            >
+              <span className="nav-pill">
+                <Icon name={d.icon} />
+                {badge > 0 && (
+                  <span className="nav-badge" aria-label={`${badge} alert${badge === 1 ? '' : 's'}`}>
+                    {badge > 9 ? '9+' : badge}
+                  </span>
+                )}
+              </span>
+              {d.label}
+            </button>
+          )
+        })}
       </nav>
 
       {backupText !== null && (
@@ -297,6 +421,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
           <textarea className="backup-text" readOnly value={backupText} aria-label="Backup data" onFocus={(e) => e.target.select()} />
           <div className="row end">
             <button
+              type="button"
               className="btn outlined"
               onClick={() => {
                 navigator.clipboard
@@ -307,8 +432,41 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
             >
               Copy
             </button>
-            <button className="btn filled" onClick={() => downloadBackup(backupText)}>
+            <button type="button" className="btn filled" onClick={() => downloadBackup(backupText)}>
               Download file
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {pasteOpen && (
+        <Sheet title="Paste Backup JSON" onClose={() => setPasteOpen(false)}>
+          <p className="muted small">Paste the JSON copied from Export Backup on this device or the Android app.</p>
+          <textarea
+            className="backup-text"
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            aria-label="Backup JSON to restore"
+            placeholder='{"format": 1, "data": { ... }}'
+            autoFocus
+            data-autofocus=""
+          />
+          <div className="row end">
+            <button type="button" className="btn text" onClick={() => setPasteOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn filled"
+              disabled={!pasteText.trim()}
+              onClick={() => {
+                if (stageBackupText(pasteText)) {
+                  setPasteOpen(false)
+                  setPasteText('')
+                }
+              }}
+            >
+              Preview & Restore
             </button>
           </div>
         </Sheet>
@@ -322,19 +480,60 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
           onCancel={() => setPendingRestore(null)}
           onConfirm={() => {
             const previous = store.currentValues()
-            store.replaceAll(pendingRestore)
+            const ok = store.replaceAll(pendingRestore.values)
+            if (!ok) onStorageError()
             reloadAll()
             setPendingRestore(null)
             let undone = false
             messages.offerUndo('Backup restored', () => {
               if (undone) return
               undone = true
-              store.replaceAll(previous)
+              if (!store.replaceAll(previous)) onStorageError()
               reloadAll()
             })
           }}
-        />
+        >
+          <div className="backup-summary">
+            {pendingRestore.summary.exportedAt != null && (
+              <p className="muted tiny">Exported {formatDate(pendingRestore.summary.exportedAt)}</p>
+            )}
+            <div className="backup-counts">
+              <span><strong>{pendingRestore.summary.presets}</strong> presets</span>
+              <span><strong>{pendingRestore.summary.logEntries}</strong> log entries</span>
+              <span><strong>{pendingRestore.summary.vials}</strong> vials</span>
+              <span><strong>{pendingRestore.summary.reminders}</strong> reminders</span>
+            </div>
+          </div>
+        </ConfirmDialog>
       )}
     </div>
+  )
+}
+
+export function Root() {
+  // Like the Android app, dark is the default; a saved choice wins.
+  const [dark, setDark] = useState(() => store.loadDarkMode() ?? true)
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D161E' : '#EDF1F4')
+  }, [dark])
+  return (
+    <MessagesProvider>
+      <App
+        dark={dark}
+        onThemeToggle={(x, y) => {
+          // The new theme spreads out from the button that was pressed.
+          transition(
+            'theme',
+            () => {
+              setDark(!dark)
+              document.documentElement.dataset.theme = !dark ? 'dark' : 'light'
+            },
+            { '--vt-x': `${x}px`, '--vt-y': `${y}px` },
+          )
+          store.saveDarkMode(!dark)
+        }}
+      />
+    </MessagesProvider>
   )
 }

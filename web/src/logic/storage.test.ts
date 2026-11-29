@@ -7,6 +7,7 @@ import {
   KEYS,
   blendFrom,
   buildBackup,
+  getRaw,
   injectionFrom,
   injectionTo,
   loadBlends,
@@ -15,12 +16,14 @@ import {
   loadPeptides,
   loadReminders,
   loadVials,
+  parseBackupExportedAt,
   readBackup,
   reminderFrom,
   reminderTo,
   removeFirstByName,
   replaceAll,
   setRaw,
+  summarizeBackup,
   upsertByName,
   vialFrom,
   vialTo,
@@ -255,5 +258,56 @@ describe('backup', () => {
     expect(loadLog()).toMatchObject({ skipped: 0, items: [{ id: 'e1', vialId: null, reminderId: 'r1' }] })
     expect(loadVials()).toMatchObject({ skipped: 0, items: [{ id: 'v1', discardAtMillis: null }] })
     expect(loadReminders()).toMatchObject({ skipped: 0, items: [{ id: 'r1', weekOffsets: [0, 3] }] })
+
+    const exportedAt = parseBackupExportedAt(backupFixture)
+    expect(exportedAt).toBeTypeOf('number')
+    const summary = summarizeBackup(read.values, exportedAt)
+    expect(summary).toMatchObject({ presets: 3, logEntries: 1, vials: 1, reminders: 1 })
+  })
+
+  it('rejects backups with mismatched JSON container types per key', () => {
+    expect(readBackup(`{"format":1,"data":{"${KEYS.log}":"{}"}}`).ok).toBe(false)
+    expect(readBackup(`{"format":1,"data":{"${KEYS.vials}":"{}"}}`).ok).toBe(false)
+    expect(readBackup(`{"format":1,"data":{"${KEYS.activePeptide}":"[]"}}`).ok).toBe(false)
+    expect(readBackup(`{"format":1,"data":{"${KEYS.savedPeptides}":"[]"}}`).ok).toBe(false)
+    expect(readBackup(`{"format":1,"data":{"${KEYS.stackSettings}":"[]"}}`).ok).toBe(false)
+  })
+
+  it('quarantines unreadable preset payloads and reports replaceAll write failures', () => {
+    setRaw(KEYS.savedCycles, 'not json')
+    expect(loadCycles().skipped).toBe(1)
+    expect(getRaw(`${KEYS.savedCycles}_unreadable`)).toBe('not json')
+
+    setRaw(KEYS.savedPeptides, '[]')
+    expect(loadPeptides().skipped).toBe(1)
+    expect(getRaw(`${KEYS.savedPeptides}_unreadable`)).toBe('[]')
+
+    expect(replaceAll({ [KEYS.log]: '[]' })).toBe(true)
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+    })
+    expect(replaceAll({ [KEYS.log]: '[]' })).toBe(false)
+  })
+
+  it('rejects empty or whitespace-only numeric strings in stored records', () => {
+    expect(() =>
+      injectionFrom({ id: 'e1', takenAt: '', compound: 'Test E', doseAmount: '100', doseUnit: 'mg', volumeMl: '   ' }),
+    ).toThrow()
+    expect(() =>
+      vialFrom({ id: 'v1', name: 'Test E', totalMl: 10, remainingMl: '', mixedAt: '   ' }),
+    ).toThrow()
+  })
+
+  it('normalizes fractional or NaN primaryIndex in blendFrom to 0', () => {
+    const base = { presetName: 'B', bacWater: '2', targetDose: '250', peptides: [{ name: 'A', mg: '5' }] }
+    expect(blendFrom({ ...base, primaryIndex: 0.5 }).primaryIndex).toBe(0)
+    expect(blendFrom({ ...base, primaryIndex: Number.NaN }).primaryIndex).toBe(0)
+    expect(blendFrom({ ...base, primaryIndex: 1 }).primaryIndex).toBe(1)
   })
 })

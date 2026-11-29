@@ -359,7 +359,7 @@ export function forecastVial(
     .map((d) => d.volumeMl)
     .slice(0, FORECAST_DRAWS)
   const drawMl = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : vial.plannedDrawMl
-  if (drawMl == null) return null
+  if (drawMl == null || drawMl <= 0) return null
 
   const dosesLeft = Math.floor(vial.remainingMl / drawMl + EPSILON)
   const linked = reminderForVial(vial, reminders, entries)
