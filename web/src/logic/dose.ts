@@ -156,6 +156,25 @@ export function readingWarnings(reading: SyringeReading, syringe: SyringeOption)
   return warnings
 }
 
+/** Total-volume warnings plus per-compound mark warnings for multi-compound stacks. */
+export function stackWarnings(result: StackResult, syringe: SyringeOption): string[] {
+  const warnings = readingWarnings(result.total, syringe)
+  if (result.lines.length <= 1) return warnings
+  for (let i = 0; i < result.lines.length; i++) {
+    const line = result.lines[i]
+    const label = line.name.trim() || `Compound ${i + 1}`
+    if (line.markDeliveredMg <= EPSILON) {
+      warnings.push(`${label}: too small to measure on this syringe (0 at nearest mark).`)
+    } else if (line.pinMg > 0) {
+      const errorFraction = Math.abs(line.markDeliveredMg - line.pinMg) / line.pinMg
+      if (errorFraction > OFF_MARK_WARNING_FRACTION) {
+        warnings.push(`${label}: nearest mark is ${fixed(errorFraction * 100, 0)}% away from target dose.`)
+      }
+    }
+  }
+  return warnings
+}
+
 const wholeDoses = (totalMl: number, drawMl: number): number =>
   Math.floor(totalMl / drawMl + EPSILON)
 

@@ -174,10 +174,11 @@ export function useMessages(): Messages {
 export function MessagesProvider({ children }: { children: ReactNode }) {
   const [snack, setSnack] = useState<Snack | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const nextId = useRef(0)
 
   const push = useCallback((message: string, undo?: () => void) => {
     window.clearTimeout(timer.current)
-    const id = Date.now()
+    const id = ++nextId.current
     setSnack({ id, message, undo })
     timer.current = window.setTimeout(() => setSnack((s) => (s?.id === id ? null : s)), undo ? 8000 : 4000)
   }, [])
@@ -471,7 +472,21 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       layer.setAttribute('aria-hidden', 'true')
       const panel = document.createElement('div')
       panel.className = 'sheet'
-      panel.appendChild(body.cloneNode(true))
+      const clone = body.cloneNode(true) as Element
+      const srcControls = body.querySelectorAll('input, textarea, select')
+      const dstControls = clone.querySelectorAll('input, textarea, select')
+      srcControls.forEach((src, i) => {
+        const dst = dstControls[i]
+        if (src instanceof HTMLInputElement && dst instanceof HTMLInputElement) {
+          dst.value = src.value
+          dst.checked = src.checked
+        } else if (src instanceof HTMLTextAreaElement && dst instanceof HTMLTextAreaElement) {
+          dst.value = src.value
+        } else if (src instanceof HTMLSelectElement && dst instanceof HTMLSelectElement) {
+          dst.selectedIndex = src.selectedIndex
+        }
+      })
+      panel.appendChild(clone)
       layer.appendChild(panel)
       document.body.appendChild(layer)
       window.setTimeout(() => layer.remove(), 260)
@@ -790,16 +805,19 @@ export function ResultBar({
   reading,
   segments,
   problems,
+  warnings,
   onLogDose,
 }: {
   syringe: SyringeOption
   reading: SyringeReading | null
   segments: SyringeSegment[]
   problems: string[]
+  warnings?: string[]
   onLogDose: () => void
 }) {
   // Wide screens have a standing panel with room for the full-height syringe.
   const compact = !useMediaQuery('(min-width: 1040px)')
+  const activeWarnings = reading === null ? [] : (warnings ?? readingWarnings(reading, syringe))
   return (
     <div className={`result-bar ${reading === null ? 'blocked' : ''}`}>
       <p className="sr-only" aria-live="polite">
@@ -827,7 +845,7 @@ export function ResultBar({
               Log Dose
             </button>
           </div>
-          {readingWarnings(reading, syringe).map((w) => (
+          {activeWarnings.map((w) => (
             <WarningText key={w}>{w}</WarningText>
           ))}
         </>

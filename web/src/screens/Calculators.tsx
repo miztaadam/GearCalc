@@ -11,6 +11,7 @@ import {
   peptideLastsLabel,
   stackLastsLabel,
   stackLogRequest,
+  stackWarnings,
   vialLastsLabel,
   type CompoundLine,
   type FrequencyOption,
@@ -147,6 +148,7 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         reading={output?.total ?? null}
         segments={(output?.lines ?? []).map((l, i) => ({ volumeMl: l.drawMl, color: colorAt(i) }))}
         problems={result.ok ? [] : result.problems}
+        warnings={output ? stackWarnings(output, syringe) : undefined}
         onLogDose={() => output && onLogDose(stackLogRequest(output))}
       />
     </div>

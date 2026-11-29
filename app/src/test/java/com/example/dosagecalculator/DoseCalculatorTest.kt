@@ -255,6 +255,28 @@ class DoseCalculatorTest {
         assertEquals(listOf("A vial: Required"), (result as CalcResult.Invalid).problems)
     }
 
+    @Test
+    fun stackWarnsWhenCompoundIsTooSmallToMeasure() {
+        val tinySecond = listOf(
+            CompoundInput("Test", "250", "200", "10"),
+            CompoundInput("Tiny", "250", "2", "10")
+        )
+        val result = calculateStack(tinySecond, luer3, twiceWeekly, "12").ok()
+        val warnings = stackWarnings(result, luer3)
+        assertTrue(warnings.any { it.contains("Tiny") && it.contains("too small") })
+    }
+
+    @Test
+    fun stackWarnsWhenCompoundIsOffMark() {
+        val offMarkSecond = listOf(
+            CompoundInput("Test", "250", "200", "10"),
+            CompoundInput("Deca", "200", "60", "10")
+        )
+        val result = calculateStack(offMarkSecond, luer3, twiceWeekly, "12").ok()
+        val warnings = stackWarnings(result, luer3)
+        assertTrue(warnings.any { it.contains("Deca") && it.contains("33%") })
+    }
+
     // Scheduling
 
     @Test

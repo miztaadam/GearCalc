@@ -20,7 +20,6 @@ import {
   DOSE_STATUSES,
   DOSE_UNITS,
   INJECTION_SITES,
-  cycleProgress,
   cycleStart,
   draws,
   fixedWeekdayCount,
@@ -86,8 +85,11 @@ const FIRST_DAY_OF_WEEK = (() => {
   return 0
 })()
 
-const weekdayShort = (weekday: number) =>
-  new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2026, 0, 4 + weekday))
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+const monthTitleFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+const dayTitleFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+
+const weekdayShort = (weekday: number) => weekdayFormat.format(new Date(2026, 0, 4 + weekday))
 
 const orderedWeekdays = Array.from({ length: 7 }, (_, i) => (FIRST_DAY_OF_WEEK + i) % 7)
 
@@ -628,8 +630,15 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
     .flatMap((r) => scheduledDoses(r, entries, addDays(today, -OVERDUE_LOOKBACK_DAYS), addDays(today, 1), now))
     .filter((d) => d.status === 'DUE')
   const cycles = reminders.flatMap((r) => {
-    const p = cycleProgress(r, entries, now)
-    return p ? [{ r, p, doses: scheduledDoses(r, entries, -Infinity, Infinity, now) }] : []
+    const total = totalDoses(r)
+    if (total === null) return []
+    const doses = scheduledDoses(r, entries, -Infinity, Infinity, now)
+    const p = {
+      taken: doses.filter((d) => d.status === 'TAKEN').length,
+      missed: doses.filter((d) => d.status === 'MISSED').length,
+      total,
+    }
+    return [{ r, p, doses }]
   })
   const weeks = monthWeeks(month.getFullYear(), month.getMonth(), FIRST_DAY_OF_WEEK)
   const dayDoses = dosesByDay.get(selectedDay) ?? []
@@ -674,9 +683,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
       <SectionCard title="Calendar">
         <div className="row center between">
           <IconButton icon="left" label="Previous month" onClick={() => setMonthOffset(monthOffset - 1)} />
-          <h3 className="month-title">
-            {new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(month)}
-          </h3>
+          <h3 className="month-title">{monthTitleFormat.format(month)}</h3>
           <IconButton icon="right" label="Next month" onClick={() => setMonthOffset(monthOffset + 1)} />
         </div>
         <div
@@ -726,7 +733,7 @@ function DoseCalendar({ vm }: { vm: Tracker }) {
         </div>
       </SectionCard>
 
-      <SectionCard title={new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(selectedDay)}>
+      <SectionCard title={dayTitleFormat.format(selectedDay)}>
         {dayDoses.length === 0 && dayEntries.length === 0 && <p className="muted">Nothing scheduled or logged.</p>}
         {dayDoses.map((d) => (
           <DoseRow

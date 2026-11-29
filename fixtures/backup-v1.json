@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "exportedAt": 1773561600000,
+  "data": {
+    "active_compound_stack": "[{\"name\":\"Testosterone E\",\"conc\":\"250\",\"dose\":\"300\",\"vialMl\":\"10\"},{\"name\":\"Primo\",\"conc\":\"100\",\"dose\":\"200\",\"vialMl\":\"10\"}]",
+    "stack_settings": "{\"syringeLabel\":\"3.0 mL Luer\",\"frequencyLabel\":\"Twice Weekly (2x/wk)\",\"lengthWeeks\":\"12\"}",
+    "active_peptide": "{\"name\":\"BPC-157\",\"vial\":\"5\",\"bac\":\"2.0\",\"dose\":\"250\",\"syringeLabel\":\"1.0 mL Insulin (100u)\",\"frequencyLabel\":\"Daily (ED)\"}",
+    "active_blend": "{\"presetName\":\"\",\"bacWater\":\"2.0\",\"targetDose\":\"250\",\"primaryIndex\":0,\"frequencyLabel\":\"Daily (ED)\",\"syringeLabel\":\"1.0 mL Insulin (100u)\",\"peptides\":[{\"name\":\"BPC-157\",\"mg\":\"5\"},{\"name\":\"TB-500\",\"mg\":\"5\"}]}",
+    "saved_cycles_list": "[{\"cycleName\":\"Winter Bulk\",\"syringeLabel\":\"3.0 mL Luer\",\"frequencyLabel\":\"Twice Weekly (2x/wk)\",\"lengthWeeks\":\"12\",\"compounds\":[{\"name\":\"Testosterone E\",\"conc\":\"250\",\"dose\":\"300\",\"vialMl\":\"10\"}]}]",
+    "saved_blend_presets_v2": "[{\"presetName\":\"Wolverine\",\"bacWater\":\"2.0\",\"targetDose\":\"250\",\"primaryIndex\":0,\"frequencyLabel\":\"Daily (ED)\",\"syringeLabel\":\"1.0 mL Insulin (100u)\",\"peptides\":[{\"name\":\"BPC-157\",\"mg\":\"5\"},{\"name\":\"TB-500\",\"mg\":\"5\"}]}]",
+    "saved_peptide_presets": "{\"Recovery\":{\"name\":\"BPC-157\",\"vial\":\"5\",\"bac\":\"2.0\",\"dose\":\"250\",\"syringeLabel\":\"1.0 mL Insulin (100u)\",\"frequencyLabel\":\"Daily (ED)\"}}",
+    "injection_log": "[{\"id\":\"e1\",\"takenAt\":1773561600000,\"compound\":\"Testosterone E + Primo\",\"doseAmount\":\"250\",\"doseUnit\":\"mg\",\"site\":\"Left glute\",\"vialId\":null,\"volumeMl\":1.6,\"reminderId\":\"r1\",\"stackDraws\":[{\"vialId\":\"v1\",\"volumeMl\":0.6},{\"vialId\":\"v2\",\"volumeMl\":1.0}]}]",
+    "tracked_vials": "[{\"id\":\"v1\",\"name\":\"Testosterone E\",\"totalMl\":10,\"remainingMl\":9.4,\"mixedAt\":1773475200000,\"discardAt\":null,\"plannedDrawMl\":0.6,\"plannedFrequencyLabel\":\"Twice Weekly (2x/wk)\"}]",
+    "injection_reminders": "[{\"id\":\"r1\",\"label\":\"Winter Bulk\",\"frequencyLabel\":\"Twice Weekly (2x/wk)\",\"startMillis\":1773561600000,\"enabled\":true,\"doseAmount\":\"150\",\"doseUnit\":\"mg\",\"cycleWeeks\":12,\"presetName\":\"Winter Bulk\",\"weekOffsets\":[0,3]}]"
+  }
+}

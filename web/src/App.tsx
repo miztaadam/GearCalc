@@ -303,7 +303,10 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
             store.replaceAll(pendingRestore)
             reloadAll()
             setPendingRestore(null)
+            let undone = false
             messages.offerUndo('Backup restored', () => {
+              if (undone) return
+              undone = true
               store.replaceAll(previous)
               reloadAll()
             })

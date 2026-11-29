@@ -155,6 +155,29 @@ fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<Strin
     return warnings
 }
 
+/** Total-volume warnings plus per-compound mark warnings for multi-compound stacks. */
+fun stackWarnings(result: StackResult, syringe: SyringeOption): List<String> {
+    val warnings = readingWarnings(result.total, syringe).toMutableList()
+    if (result.lines.size <= 1) return warnings
+    result.lines.forEachIndexed { idx, line ->
+        val label = line.name.trim().ifEmpty { "Compound ${idx + 1}" }
+        if (line.markDeliveredMg <= EPSILON) {
+            warnings += "$label: too small to measure on this syringe (0 at nearest mark)."
+        } else if (line.pinMg > 0.0) {
+            val errorFraction = abs(line.markDeliveredMg - line.pinMg) / line.pinMg
+            if (errorFraction > OFF_MARK_WARNING_FRACTION) {
+                warnings += String.format(
+                    Locale.US,
+                    "%s: nearest mark is %.0f%% away from target dose.",
+                    label,
+                    errorFraction * 100.0
+                )
+            }
+        }
+    }
+    return warnings
+}
+
 // ────────────────────────────────────────────────
 // Peptide reconstitution
 // ────────────────────────────────────────────────
@@ -439,7 +462,10 @@ fun nextOccurrence(
     maxOccurrences: Int? = null,
     weekOffsets: List<Int> = emptyList()
 ): Long? {
-    var index = 0
+    // Jump close to the target instead of stepping from the first dose every time.
+    val estimated = floor(((afterMillis - startMillis).toDouble() / 86_400_000.0) * (pinsPerWeek / 7.0)).toInt() - 2
+    var index = maxOf(0, estimated)
+    if (maxOccurrences != null) index = minOf(index, maxOccurrences)
     while (maxOccurrences == null || index < maxOccurrences) {
         val atMillis = occurrenceAt(startMillis, pinsPerWeek, index, timeZone, weekOffsets)
         if (atMillis > afterMillis) return atMillis

@@ -34,7 +34,7 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
         val root = JSONObject(text)
         val format = root.optInt("format", -1)
         when {
-            format == -1 -> BackupRead.Failed("That file isn't a Dosage Calculator backup.")
+            format < 1 -> BackupRead.Failed("That file isn't a Dosage Calculator backup.")
             format > BACKUP_FORMAT -> BackupRead.Failed("That backup came from a newer version of the app.")
             else -> {
                 val data = root.getJSONObject("data")

@@ -216,20 +216,35 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Returns an undo action. Any volume the entry took from a vial goes back with it. */
     fun deleteEntry(entry: InjectionEntry): () -> Unit {
-        updateEntries(entries - entry)
+        updateEntries(entries.filter { it.id != entry.id })
         restoreVolume(entry)
+        var undone = false
         return {
-            updateEntries(entries + entry)
-            applyDraws(entry)
+            if (!undone) {
+                undone = true
+                updateEntries(entries.filter { it.id != entry.id } + entry)
+                applyDraws(entry)
+            }
         }
     }
 
+    private fun applyVialChanges(entry: InjectionEntry, change: (VialRecord, Double) -> VialRecord) {
+        val entryDraws = entry.draws()
+        if (entryDraws.isEmpty()) return
+        val nextVials = vials.map { vial ->
+            entryDraws.fold(vial) { acc, draw ->
+                if (draw.vialId == acc.id) change(acc, draw.volumeMl) else acc
+            }
+        }
+        updateVials(nextVials)
+    }
+
     private fun applyDraws(entry: InjectionEntry) {
-        entry.draws().forEach { draw -> updateVial(draw.vialId) { it.afterDraw(draw.volumeMl) } }
+        applyVialChanges(entry) { vial, ml -> vial.afterDraw(ml) }
     }
 
     private fun restoreVolume(entry: InjectionEntry) {
-        entry.draws().forEach { draw -> updateVial(draw.vialId) { it.afterRestore(draw.volumeMl) } }
+        applyVialChanges(entry) { vial, ml -> vial.afterRestore(ml) }
     }
 
     fun newVial(
@@ -258,8 +273,14 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Returns an undo action. */
     fun deleteVial(vial: VialRecord): () -> Unit {
-        updateVials(vials - vial)
-        return { updateVials(vials + vial) }
+        updateVials(vials.filter { it.id != vial.id })
+        var undone = false
+        return {
+            if (!undone) {
+                undone = true
+                updateVials(vials.filter { it.id != vial.id } + vial)
+            }
+        }
     }
 
     fun addReminder(
@@ -294,11 +315,15 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
 
     /** Returns an undo action. */
     fun deleteReminder(reminder: ReminderRecord): () -> Unit {
-        updateReminders(reminders - reminder)
+        updateReminders(reminders.filter { it.id != reminder.id })
         ReminderScheduler.cancel(app, reminder.id)
+        var undone = false
         return {
-            updateReminders(reminders + reminder)
-            ReminderScheduler.schedule(app, reminder)
+            if (!undone) {
+                undone = true
+                updateReminders(reminders.filter { it.id != reminder.id } + reminder)
+                ReminderScheduler.schedule(app, reminder)
+            }
         }
     }
 

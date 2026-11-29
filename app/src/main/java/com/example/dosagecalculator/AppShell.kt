@@ -305,7 +305,10 @@ fun MainAppScreen(
                     BackupManager.replaceAll(context, values)
                     reloadAll()
                     pendingRestore = null
+                    var undone = false
                     messages.offerUndo("Backup restored") {
+                        if (undone) return@offerUndo
+                        undone = true
                         BackupManager.replaceAll(context, previous)
                         reloadAll()
                     }
