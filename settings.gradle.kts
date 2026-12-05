@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "dosagecalculator"
 include(":app")
+include(":smoketest")
  

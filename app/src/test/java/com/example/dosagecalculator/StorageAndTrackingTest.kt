@@ -6,19 +6,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.util.Calendar
 import java.util.TimeZone
 
 class StorageAndTrackingTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private fun preset(name: String, marker: Int) = JSONObject().put("name", name).put("marker", marker)
 
     // Preset names
 
     @Test
     fun savingSameNameReplacesInsteadOfDuplicating() {
-        val first = StorageHelper.upsertByName(null, "name", preset("Bulk", 1))
-        val second = StorageHelper.upsertByName(first, "name", preset("bulk", 2))
+        val first = upsertByName(null, "name", preset("Bulk", 1))
+        val second = upsertByName(first, "name", preset("bulk", 2))
         val array = JSONArray(second)
         assertEquals(1, array.length())
         assertEquals(2, array.getJSONObject(0).getInt("marker"))
@@ -27,7 +32,7 @@ class StorageAndTrackingTest {
     @Test
     fun savingOverLegacyDuplicatesLeavesOneEntry() {
         val legacy = JSONArray().put(preset("Bulk", 1)).put(preset("Cut", 2)).put(preset("Bulk", 3))
-        val array = JSONArray(StorageHelper.upsertByName(legacy.toString(), "name", preset("Bulk", 4)))
+        val array = JSONArray(upsertByName(legacy.toString(), "name", preset("Bulk", 4)))
         assertEquals(2, array.length())
         assertEquals(4, array.getJSONObject(0).getInt("marker"))
         assertEquals("Cut", array.getJSONObject(1).getString("name"))
@@ -36,14 +41,14 @@ class StorageAndTrackingTest {
     @Test
     fun deletingRemovesOnlyOneLegacyDuplicate() {
         val legacy = JSONArray().put(preset("Bulk", 1)).put(preset("Bulk", 2))
-        val (updated, removed) = StorageHelper.removeFirstByName(legacy.toString(), "name", "Bulk")
+        val (updated, removed) = removeFirstByName(legacy.toString(), "name", "Bulk")
         assertEquals(1, JSONArray(updated).length())
         assertEquals(1, JSONObject(removed!!).getInt("marker"))
     }
 
     @Test
     fun deletingMissingNameReturnsNothing() {
-        val (_, removed) = StorageHelper.removeFirstByName("[]", "name", "Nope")
+        val (_, removed) = removeFirstByName("[]", "name", "Nope")
         assertNull(removed)
     }
 
@@ -53,15 +58,15 @@ class StorageAndTrackingTest {
     fun oneCorruptEntryDoesNotLoseTheOthers() {
         val good = """{"cycleName":"A","compounds":[]}"""
         val bad = """{"compounds":[]}"""
-        val loaded = parseJsonList("[$good,$bad,$good]", StorageHelper::cycleFromJson)
+        val loaded = parseJsonList("[$good,$bad,$good]", ::cycleFromJson)
         assertEquals(2, loaded.items.size)
         assertEquals(1, loaded.skipped)
     }
 
     @Test
     fun corruptListIsCountedRatherThanReadAsEmpty() {
-        assertEquals(1, parseJsonList("not json", StorageHelper::cycleFromJson).skipped)
-        assertEquals(0, parseJsonList(null, StorageHelper::cycleFromJson).skipped)
+        assertEquals(1, parseJsonList("not json", ::cycleFromJson).skipped)
+        assertEquals(0, parseJsonList(null, ::cycleFromJson).skipped)
     }
 
     @Test
@@ -70,7 +75,7 @@ class StorageAndTrackingTest {
             """{"presetName":"Old","bacWater":"3","vialVol":"3","targetDose":"500",
                "peptides":[{"name":"BPC-157","mg":"5"}]}"""
         )
-        val blend = StorageHelper.blendFromJson(legacy)
+        val blend = blendFromJson(legacy)
         assertEquals("Old", blend.presetName)
         assertEquals("3", blend.bacWater)
         assertEquals(0, blend.primaryIndex)
@@ -80,7 +85,7 @@ class StorageAndTrackingTest {
     @Test
     fun peptidePresetSavedBeforeThisVersionStillLoads() {
         val json = """{"Mine":{"name":"BPC-157","vial":"5","bac":"2","dose":"250"}}"""
-        val preset = StorageHelper.parsePeptides(json).items.single()
+        val preset = parsePeptides(json).items.single()
         assertEquals("Mine", preset.presetName)
         assertEquals("", preset.syringeLabel)
     }
@@ -99,6 +104,15 @@ class StorageAndTrackingTest {
         val restored = injectionFromJson(JSONObject(entry.toJson().toString()))
         assertNull(restored.vialId)
         assertNull(restored.volumeMl)
+    }
+
+    @Test
+    fun kitLinkAndKitsSurviveJson() {
+        val entry = InjectionEntry("1", 1000L, HGH_COMPOUND, "2", "IU", "", kitId = "k")
+        assertEquals(entry, injectionFromJson(JSONObject(entry.toJson().toString())))
+        val kit = HghKit("k", "Kit", 5, 36.0, 3.0, HghCadence.FIVE_TWO, 5L, finishedAtMillis = 9L)
+        assertEquals(kit, kitFromJson(JSONObject(kit.toJson().toString())))
+        assertNull(kitFromJson(JSONObject(kit.copy(finishedAtMillis = null).toJson().toString())).finishedAtMillis)
     }
 
     @Test
@@ -162,5 +176,34 @@ class StorageAndTrackingTest {
         assertTrue(readBackup("""{"format":99,"data":{}}""", keys) is BackupRead.Failed)
         assertTrue(readBackup("""{"format":1,"data":{"other":"[]"}}""", keys) is BackupRead.Failed)
         assertTrue(readBackup("""{"format":1,"data":{"log":"not json"}}""", keys) is BackupRead.Failed)
+    }
+
+    @Test
+    fun settingsRepositorySavesAndReadsValues() {
+        val testStore = TestStore(folder.root)
+        try {
+            val settings = SettingsRepository(testStore.store)
+            assertTrue(settings.darkMode)
+            assertFalse(settings.appLock)
+            assertFalse(settings.onboardingDone)
+
+            settings.darkMode = false
+            settings.appLock = true
+            settings.onboardingDone = true
+            settings.lastDestination = "CALCULATOR"
+
+            assertFalse(settings.darkMode)
+            assertTrue(settings.appLock)
+            assertTrue(settings.onboardingDone)
+            assertEquals("CALCULATOR", settings.lastDestination)
+        } finally {
+            testStore.close()
+        }
+    }
+
+    @Test
+    fun formatFixedEnforcesDotDecimal() {
+        assertEquals("0.13", formatFixed(0.125, 2))
+        assertEquals("2.50", formatFixed(2.5, 2))
     }
 }

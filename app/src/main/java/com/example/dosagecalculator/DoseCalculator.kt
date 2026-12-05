@@ -14,13 +14,18 @@ import kotlin.math.floor
 /** [label] is stored in saved data, so changing the wording would orphan existing presets. */
 data class FrequencyOption(val label: String, val pinsPerWeek: Double, val shortLabel: String)
 
-/** [markMl] is the assumed spacing of printed marks; real syringes can differ. */
+/**
+ * [markMl] is the assumed spacing of printed marks; real syringes can differ. [deadSpaceMl] is the
+ * fluid left in the needle hub after each injection, which comes out of the vial but never reaches
+ * the user.
+ */
 data class SyringeOption(
     val label: String,
     val capacityMl: Double,
     val isU100: Boolean,
     val markMl: Double,
-    val majorMarkMl: Double
+    val majorMarkMl: Double,
+    val deadSpaceMl: Double = 0.0
 )
 
 val SYRINGE_OPTIONS = listOf(
@@ -30,6 +35,50 @@ val SYRINGE_OPTIONS = listOf(
     SyringeOption("3.0 mL Luer", 3.0, false, 0.1, 0.5)
 )
 val DEFAULT_SYRINGE = SYRINGE_OPTIONS[2]
+
+/**
+ * Mark spacings actually printed on common syringes, finest first. The defaults in
+ * [SYRINGE_OPTIONS] match the most common printing; the user can switch if theirs differs.
+ */
+fun markSpacingOptions(syringe: SyringeOption): List<Double> = when {
+    syringe.isU100 && syringe.capacityMl <= 0.5 + EPSILON -> listOf(0.005, 0.01)
+    syringe.isU100 -> listOf(0.01, 0.02)
+    else -> listOf(0.1, 0.2)
+}
+
+fun SyringeOption.withMarkSpacing(markMl: Double): SyringeOption = copy(markMl = markMl)
+
+/** Typical fluid left in a detachable needle's hub after each injection. */
+const val LUER_DEAD_SPACE_ML = 0.05
+
+/** Insulin syringes have a fixed needle with almost no dead space; detachable needles lose some each time. */
+fun supportsDeadSpace(syringe: SyringeOption): Boolean = !syringe.isU100
+
+fun SyringeOption.withDeadSpace(deadSpaceMl: Double): SyringeOption = copy(deadSpaceMl = deadSpaceMl)
+
+/** Per-syringe settings, keyed by label because they describe the physical syringe rather than a preset. */
+data class SyringeSettings(
+    val markSpacings: Map<String, Double> = emptyMap(),
+    val deadSpaces: Map<String, Double> = emptyMap()
+) {
+    fun resolve(syringe: SyringeOption): SyringeOption = syringe.copy(
+        markMl = markSpacings[syringe.label] ?: syringe.markMl,
+        deadSpaceMl = if (supportsDeadSpace(syringe)) {
+            deadSpaces[syringe.label] ?: syringe.deadSpaceMl
+        } else {
+            0.0
+        }
+    )
+
+    fun withMarkSpacing(label: String, markMl: Double) =
+        copy(markSpacings = markSpacings + (label to markMl))
+
+    fun withDeadSpace(label: String, deadSpaceMl: Double) =
+        copy(deadSpaces = deadSpaces + (label to deadSpaceMl))
+}
+
+fun markSpacingLabel(syringe: SyringeOption, markMl: Double): String =
+    if (syringe.isU100) "${formatUnits(markMl * 100.0)} u" else "${trimNumber(markMl)} mL"
 
 val FREQUENCY_OPTIONS = listOf(
     FrequencyOption("Once Weekly (1x/wk)", 1.0, "Once weekly"),
@@ -75,6 +124,15 @@ fun parsePositive(input: String): DecimalInput {
 
 fun fieldError(input: String): String? = (parsePositive(input) as? DecimalInput.Problem)?.message
 
+fun positiveOrNull(input: String): Double? = (parsePositive(input) as? DecimalInput.Valid)?.value
+
+/** Like [parsePositive], but also accepts zero, e.g. for an empty vial. Null for anything else. */
+fun parseNonNegative(input: String): Double? {
+    (parsePositive(input) as? DecimalInput.Valid)?.let { return it.value }
+    val normalized = input.trim().replace(',', '.')
+    return if (PLAIN_DECIMAL.matches(normalized) && normalized.toDouble() == 0.0) 0.0 else null
+}
+
 sealed interface CalcResult<out T> {
     data class Ok<T>(val value: T) : CalcResult<T>
     data class Invalid(val problems: List<String>) : CalcResult<Nothing>
@@ -97,11 +155,14 @@ private class ProblemCollector {
 // Syringe readings
 // ────────────────────────────────────────────────
 
+enum class Rounding { Exact, Down, Up }
+
 data class SyringeReading(
     val exactMl: Double,
     val markMl: Double,
     val overCapacity: Boolean,
-    val belowSmallestMark: Boolean
+    val belowSmallestMark: Boolean,
+    val direction: Rounding
 ) {
     val offMarkFraction: Double
         get() = if (exactMl > 0.0) abs(markMl - exactMl) / exactMl else 0.0
@@ -110,19 +171,32 @@ data class SyringeReading(
 fun readSyringe(volumeMl: Double, syringe: SyringeOption): SyringeReading {
     // A dose exactly between two marks takes the lower one, so the mark never suggests more than the target.
     val marks = ceil(volumeMl / syringe.markMl - 0.5 - EPSILON).toLong()
+    val markMl = marks * syringe.markMl
+    val delta = markMl - volumeMl
     return SyringeReading(
         exactMl = volumeMl,
-        markMl = marks * syringe.markMl,
+        markMl = markMl,
         overCapacity = volumeMl > syringe.capacityMl + EPSILON,
-        belowSmallestMark = marks == 0L
+        belowSmallestMark = marks == 0L,
+        direction = when {
+            abs(delta) < 1e-9 -> Rounding.Exact
+            delta < 0.0 -> Rounding.Down
+            else -> Rounding.Up
+        }
     )
+}
+
+/** Whole units stay whole (5 u); fractional marks keep one decimal (0.5 u). */
+fun formatUnits(units: Double): String {
+    val text = String.format(Locale.US, "%.1f", units)
+    return if (text.endsWith(".0")) text.dropLast(2) else text
 }
 
 fun formatVolume(volumeMl: Double, syringe: SyringeOption): String =
     if (syringe.isU100) {
-        String.format(Locale.US, "%.1f u (%.3f mL)", volumeMl * 100.0, volumeMl)
+        "${formatUnits(volumeMl * 100.0)} u (${trimNumber(volumeMl)} mL)"
     } else {
-        String.format(Locale.US, "%.3f mL", volumeMl)
+        "${trimNumber(volumeMl)} mL"
     }
 
 fun formatDoseCount(doses: Int): String = if (doses == 1) "1 dose" else "$doses doses"
@@ -133,15 +207,53 @@ fun trimNumber(value: Double): String =
 
 fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
     if (syringe.isU100) {
-        String.format(Locale.US, "%.0f u", volumeMl * 100.0)
+        "${formatUnits(volumeMl * 100.0)} u"
     } else {
-        String.format(Locale.US, "%.1f mL", volumeMl)
+        "${trimNumber(volumeMl)} mL"
     }
+
+private fun formatDifference(deltaMl: Double, syringe: SyringeOption): String =
+    if (syringe.isU100) {
+        "${formatUnits(deltaMl * 100.0)} u"
+    } else {
+        "${trimNumber(deltaMl)} mL"
+    }
+
+/** Says which way the nearest mark moved, so an over- or under-dose is never implied silently. */
+fun roundingLabel(reading: SyringeReading, syringe: SyringeOption): String {
+    val difference = formatDifference(abs(reading.markMl - reading.exactMl), syringe)
+    return when (reading.direction) {
+        Rounding.Exact -> "Exactly on a mark"
+        Rounding.Down -> "Rounded down $difference — under target"
+        Rounding.Up -> "Rounded up $difference — over target"
+    }
+}
+
+fun roundingShortLabel(reading: SyringeReading, syringe: SyringeOption): String {
+    val difference = formatDifference(abs(reading.markMl - reading.exactMl), syringe)
+    return when (reading.direction) {
+        Rounding.Exact -> "exact mark"
+        Rounding.Down -> "rounded down $difference"
+        Rounding.Up -> "rounded up $difference"
+    }
+}
+
+enum class WarningSeverity { CRITICAL, ADVISORY }
+
+fun classifyWarning(warning: String): WarningSeverity = when {
+    warning.startsWith("Over capacity") ||
+        warning.startsWith("Too small to measure") ||
+        warning.startsWith("Dose exceeds vial") ||
+        warning.contains("(0 at nearest mark)") ||
+        warning.startsWith("Past discard") -> WarningSeverity.CRITICAL
+    else -> WarningSeverity.ADVISORY
+}
 
 fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<String> {
     val warnings = mutableListOf<String>()
     if (reading.overCapacity) {
         warnings += "Over capacity: won't fit in a ${syringe.label}. Split the dose or use a larger syringe."
+        return warnings
     }
     if (reading.belowSmallestMark) {
         warnings += "Too small to measure: below the smallest mark on this syringe."
@@ -155,46 +267,171 @@ fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<Strin
     return warnings
 }
 
+fun peptideWarnings(result: PeptideResult, syringe: SyringeOption): List<String> {
+    val warnings = mutableListOf<String>()
+    if (result.dosesInVial == 0) {
+        warnings += "Dose exceeds vial contents: this draw is larger than the entire reconstituted vial."
+    }
+    warnings += readingWarnings(result.reading, syringe)
+    return warnings
+}
+
+fun blendWarnings(result: BlendResult, syringe: SyringeOption): List<String> {
+    val warnings = mutableListOf<String>()
+    if (result.dosesInVial == 0) {
+        warnings += "Dose exceeds vial contents: this draw is larger than the entire reconstituted vial."
+    }
+    warnings += readingWarnings(result.reading, syringe)
+    return warnings
+}
+
+fun recommendSyringe(volumeMl: Double, current: SyringeOption): SyringeOption? {
+    if (!volumeMl.isFinite() || volumeMl <= 0.0) return null
+    val curReading = readSyringe(volumeMl, current)
+    val curErr = curReading.offMarkFraction
+    val needsSwitch = curReading.overCapacity || curReading.belowSmallestMark || curErr > OFF_MARK_WARNING_FRACTION
+    if (!needsSwitch) return null
+
+    val candidates = SYRINGE_OPTIONS.filter { s ->
+        val r = readSyringe(volumeMl, s)
+        !r.overCapacity && !r.belowSmallestMark
+    }
+    if (candidates.isEmpty()) return null
+
+    val best = candidates.sortedWith(
+        Comparator { a, b ->
+            val errA = readSyringe(volumeMl, a).offMarkFraction
+            val errB = readSyringe(volumeMl, b).offMarkFraction
+            if (abs(errA - errB) > 0.005) errA.compareTo(errB) else a.capacityMl.compareTo(b.capacityMl)
+        }
+    ).first()
+    if (best.label == current.label) return null
+    if (curReading.overCapacity || curReading.belowSmallestMark) return best
+    val bestErr = readSyringe(volumeMl, best).offMarkFraction
+    return best.takeIf { bestErr + EPSILON < curErr }
+}
+
 // ────────────────────────────────────────────────
 // Peptide reconstitution
 // ────────────────────────────────────────────────
 
+/**
+ * How a reconstituted vial is measured. Most peptides are sold in mg and dosed in mcg; some
+ * compounds, such as HCG, are labelled in IU for both. [key] is stored in saved data.
+ */
+enum class PeptideUnit(
+    val key: String,
+    val label: String,
+    val vialUnit: String,
+    val doseUnit: String,
+    val vialToDoseFactor: Double
+) {
+    MCG("mcg", "mg / mcg", "mg", "mcg", 1000.0),
+    IU("IU", "IU", "IU", "IU", 1.0);
+
+    companion object {
+        fun fromKey(key: String?): PeptideUnit = entries.find { it.key == key } ?: MCG
+    }
+}
+
+/** Whole mcg are precise enough; IU doses are often small, so they keep two decimals. */
+fun formatDoseAmount(amount: Double, unit: PeptideUnit): String =
+    if (unit == PeptideUnit.IU) {
+        String.format(Locale.US, "%.2f", amount).trimEnd('0').trimEnd('.')
+    } else {
+        String.format(Locale.US, "%.0f", amount)
+    }
+
+/** [concPerMl] and [markDose] are in the dose unit: mcg, or IU. */
 data class PeptideResult(
-    val concMcgPerMl: Double,
+    val concPerMl: Double,
     val drawMl: Double,
     val reading: SyringeReading,
-    val markDoseMcg: Double,
+    val markDose: Double,
     val dosesInVial: Int,
     val weeksOfSupply: Double
 )
 
 fun calculatePeptide(
-    vialMgInput: String,
+    vialAmountInput: String,
     bacWaterMlInput: String,
-    doseMcgInput: String,
+    doseInput: String,
     syringe: SyringeOption,
-    pinsPerWeek: Double
+    pinsPerWeek: Double,
+    unit: PeptideUnit = PeptideUnit.MCG
 ): CalcResult<PeptideResult> {
     val collector = ProblemCollector()
-    val vialMg = collector.positive("Vial", vialMgInput)
+    val vialAmount = collector.positive("Vial", vialAmountInput)
     val bacWaterMl = collector.positive("BAC water", bacWaterMlInput)
-    val doseMcg = collector.positive("Dose", doseMcgInput)
+    val dose = collector.positive("Dose", doseInput)
     if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
 
-    val concMcgPerMl = (vialMg * 1000.0) / bacWaterMl
-    val drawMl = doseMcg / concMcgPerMl
+    val concPerMl = (vialAmount * unit.vialToDoseFactor) / bacWaterMl
+    val drawMl = dose / concPerMl
     val reading = readSyringe(drawMl, syringe)
-    val dosesInVial = wholeDoses(bacWaterMl, drawMl)
+    val dosesInVial = wholeDoses(bacWaterMl, drawMl + syringe.deadSpaceMl)
     return CalcResult.Ok(
         PeptideResult(
-            concMcgPerMl = concMcgPerMl,
+            concPerMl = concPerMl,
             drawMl = drawMl,
             reading = reading,
-            markDoseMcg = reading.markMl * concMcgPerMl,
+            markDose = reading.markMl * concPerMl,
             dosesInVial = dosesInVial,
             weeksOfSupply = dosesInVial / pinsPerWeek
         )
     )
+}
+
+/** A BAC water volume that puts the dose exactly on a printed mark. */
+data class BacSuggestion(val bacWaterMl: Double, val drawMl: Double)
+
+private const val MAX_SUGGESTED_BAC_ML = 5.0
+private const val BAC_STEP_ML = 0.5
+
+private fun isMultipleOf(value: Double, step: Double): Boolean {
+    val count = value / step
+    return abs(count - Math.round(count)) < 1e-6
+}
+
+/**
+ * BAC water volumes, in half-mL steps, that make the dose land exactly on a mark of this syringe.
+ * Round readings (5 or 10 u, or a whole mark on a Luer syringe) come first, then volumes closest
+ * to the one entered. Draws under two marks are left out because they're hard to measure.
+ */
+fun suggestBacWater(
+    vialAmountInput: String,
+    doseInput: String,
+    currentBacInput: String,
+    syringe: SyringeOption,
+    unit: PeptideUnit = PeptideUnit.MCG,
+    limit: Int = 3
+): List<BacSuggestion> {
+    val vialAmount = (parsePositive(vialAmountInput) as? DecimalInput.Valid)?.value ?: return emptyList()
+    val dose = (parsePositive(doseInput) as? DecimalInput.Valid)?.value ?: return emptyList()
+    val currentBac = (parsePositive(currentBacInput) as? DecimalInput.Valid)?.value
+    val totalInVial = vialAmount * unit.vialToDoseFactor
+    if (dose >= totalInVial) return emptyList()
+
+    val roundStep = when {
+        !syringe.isU100 -> syringe.markMl
+        syringe.markMl <= 0.01 + EPSILON -> 0.05
+        else -> 0.1
+    }
+    val steps = floor(MAX_SUGGESTED_BAC_ML / BAC_STEP_ML + EPSILON).toInt()
+    return (1..steps)
+        .map { it * BAC_STEP_ML }
+        .filter { currentBac == null || abs(it - currentBac) > EPSILON }
+        .map { bac -> BacSuggestion(bac, dose * bac / totalInVial) }
+        .filter { suggestion ->
+            isMultipleOf(suggestion.drawMl, syringe.markMl) &&
+                suggestion.drawMl >= 2 * syringe.markMl - EPSILON &&
+                suggestion.drawMl <= syringe.capacityMl + EPSILON
+        }
+        .sortedWith(
+            compareByDescending<BacSuggestion> { isMultipleOf(it.drawMl, roundStep) }
+                .thenBy { abs(it.bacWaterMl - (currentBac ?: 2.0)) }
+        )
+        .take(limit)
 }
 
 // ────────────────────────────────────────────────
@@ -236,7 +473,7 @@ fun calculateBlend(
     val concentrations = amountsMg.map { (it * 1000.0) / bacWaterMl }
     val drawMl = targetDoseMcg / concentrations[primaryIndex]
     val reading = readSyringe(drawMl, syringe)
-    val dosesInVial = wholeDoses(bacWaterMl, drawMl)
+    val dosesInVial = wholeDoses(bacWaterMl, drawMl + syringe.deadSpaceMl)
     return CalcResult.Ok(
         BlendResult(
             drawMl = drawMl,
@@ -282,7 +519,14 @@ data class CompoundLine(
     val weeksOfSupply: Double,
     val mlForCycle: Double,
     val vialsForCycle: Int
-)
+) {
+    /**
+     * The marks are read cumulatively, so a compound can get more than its target even when the
+     * total rounds down: an earlier compound's shortfall is made up by a later one.
+     */
+    val markOverTarget: Boolean
+        get() = markDeliveredMg > pinMg * (1 + 1e-6)
+}
 
 data class StackResult(
     val lines: List<CompoundLine>,
@@ -310,24 +554,28 @@ fun calculateStack(
     if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
 
     val totalPins = floor(cycleWeeks * frequency.pinsPerWeek + EPSILON).toInt()
+    val draws = parsed.map { (conc, weeklyMg, _) -> weeklyMg / frequency.pinsPerWeek / conc }
+    val totalDrawMl = draws.sum()
     var runningMl = 0.0
     var previousMarkMl = 0.0
     val lines = compounds.mapIndexed { idx, compound ->
-        val (conc, weeklyMg, vialMl) = parsed[idx]
-        val pinMg = weeklyMg / frequency.pinsPerWeek
-        val drawMl = pinMg / conc
+        val (conc, _, vialMl) = parsed[idx]
+        val drawMl = draws[idx]
+        val pinMg = drawMl * conc
         runningMl += drawMl
         val reading = readSyringe(runningMl, syringe)
         val markDeliveredMg = (reading.markMl - previousMarkMl) * conc
         previousMarkMl = reading.markMl
-        val mlForCycle = drawMl * totalPins
+        // The hub holds the mixed oil, so each compound loses its share of the dead space.
+        val usedPerPinMl = drawMl + syringe.deadSpaceMl * drawMl / totalDrawMl
+        val mlForCycle = usedPerPinMl * totalPins
         CompoundLine(
             name = compound.name,
             pinMg = pinMg,
             drawMl = drawMl,
             reading = reading,
             markDeliveredMg = markDeliveredMg,
-            weeksOfSupply = wholeDoses(vialMl, drawMl) / frequency.pinsPerWeek,
+            weeksOfSupply = wholeDoses(vialMl, usedPerPinMl) / frequency.pinsPerWeek,
             mlForCycle = mlForCycle,
             vialsForCycle = ceil(mlForCycle / vialMl - EPSILON).toInt()
         )
@@ -399,8 +647,86 @@ fun SavedBlendDto.lastsLabel(): String? {
 
 fun SavedPeptideDto.lastsLabel(): String? {
     val frequency = frequencyFor(frequencyLabel) ?: return null
-    val result = calculatePeptide(vial, bac, dose, DEFAULT_SYRINGE, frequency.pinsPerWeek)
+    val result = calculatePeptide(
+        vial,
+        bac,
+        dose,
+        DEFAULT_SYRINGE,
+        frequency.pinsPerWeek,
+        PeptideUnit.fromKey(doseUnit)
+    )
     return (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) }
+}
+
+// ────────────────────────────────────────────────
+// Presets as schedules
+// ────────────────────────────────────────────────
+
+/** A blend is logged against its basis peptide, but drawn from the vial named after all of them. */
+fun blendLogRequest(
+    names: List<String>,
+    primaryIndex: Int,
+    targetDose: String,
+    drawMl: Double,
+    unit: PeptideUnit = PeptideUnit.MCG
+): LogDoseRequest {
+    val vialName = names.joinToString(" + ")
+    val basis = names.getOrNull(primaryIndex).orEmpty()
+    return LogDoseRequest(
+        compound = "$vialName (by $basis)",
+        doseAmount = targetDose,
+        doseUnit = unit.doseUnit,
+        volumeMl = drawMl,
+        vialName = vialName
+    )
+}
+
+fun SavedCycleDto.toSchedulable(): SchedulablePreset {
+    val frequency = frequencyFor(frequencyLabel)
+    return SchedulablePreset(
+        kind = PresetKind.STACK,
+        name = cycleName,
+        frequency = frequency,
+        cycleWeeks = (parsePositive(lengthWeeks) as? DecimalInput.Valid)?.value,
+        dose = frequency?.let(::logRequest)
+    )
+}
+
+fun SavedPeptideDto.toSchedulable(): SchedulablePreset {
+    val frequency = frequencyFor(frequencyLabel)
+    val unit = PeptideUnit.fromKey(doseUnit)
+    // The draw doesn't depend on the schedule, so any rate works when there isn't one.
+    val result = calculatePeptide(vial, bac, dose, DEFAULT_SYRINGE, frequency?.pinsPerWeek ?: 1.0, unit)
+    return SchedulablePreset(
+        kind = PresetKind.PEPTIDE,
+        name = presetName,
+        frequency = frequency,
+        cycleWeeks = null,
+        dose = (result as? CalcResult.Ok)?.value?.let {
+            LogDoseRequest(name, dose, unit.doseUnit, it.drawMl)
+        }
+    )
+}
+
+fun SavedBlendDto.toSchedulable(): SchedulablePreset {
+    val frequency = frequencyFor(frequencyLabel)
+    val result = calculateBlend(
+        peptides.map { BlendInput(it.name, it.mg) },
+        bacWater,
+        targetDose,
+        primaryIndex,
+        DEFAULT_SYRINGE,
+        frequency?.pinsPerWeek ?: 1.0
+    )
+    return SchedulablePreset(
+        kind = PresetKind.BLEND,
+        name = presetName,
+        frequency = frequency,
+        cycleWeeks = null,
+        dose = (result as? CalcResult.Ok)?.value?.let {
+            blendLogRequest(peptides.map { p -> p.name }, primaryIndex, targetDose, it.drawMl)
+        }
+    )
 }
 
 // ────────────────────────────────────────────────

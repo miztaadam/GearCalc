@@ -92,16 +92,64 @@ class DoseCalculatorTest {
         assertEquals("0.125 mL", formatVolume(0.125, luer3))
     }
 
+    @Test
+    fun roundingDirectionMatchesTheChosenMark() {
+        assertEquals(Rounding.Exact, readSyringe(0.14, insulin100).direction)
+        assertEquals(Rounding.Down, readSyringe(0.128, insulin100).direction)
+        // Halfway between two marks: the lower one wins, so this counts as rounding down.
+        assertEquals(Rounding.Down, readSyringe(0.03, insulin100).direction)
+        assertEquals(Rounding.Up, readSyringe(0.031, insulin100).direction)
+    }
+
+    @Test
+    fun roundingLabelSaysHowFarAndWhichWay() {
+        assertEquals("Exactly on a mark", roundingLabel(readSyringe(0.14, insulin100), insulin100))
+        assertEquals(
+            "Rounded up 0.3 u — over target",
+            roundingLabel(readSyringe(0.137, insulin100), insulin100)
+        )
+        assertEquals(
+            "Rounded down 1 u — under target",
+            roundingLabel(readSyringe(0.03, insulin100), insulin100)
+        )
+    }
+
+    @Test
+    fun finerMarkSpacingIsHonoured() {
+        // 0.155 mL is nearer 0.16 with 2-unit marks but nearer 0.15 with 1-unit marks.
+        val oneUnitMarks = insulin100.withMarkSpacing(0.01)
+        assertEquals(0.16, readSyringe(0.155, insulin100).markMl, 1e-9)
+        assertEquals(0.15, readSyringe(0.155, oneUnitMarks).markMl, 1e-9)
+        assertEquals(Rounding.Down, readSyringe(0.155, oneUnitMarks).direction)
+    }
+
+    @Test
+    fun markSpacingOptionsCoverRealSyringes() {
+        assertEquals(listOf(0.005, 0.01), markSpacingOptions(insulin30))
+        assertEquals(listOf(0.01, 0.02), markSpacingOptions(insulin100))
+        assertEquals(listOf(0.1, 0.2), markSpacingOptions(luer3))
+        assertEquals("2 u", markSpacingLabel(insulin100, 0.02))
+        assertEquals("0.5 u", markSpacingLabel(insulin30, 0.005))
+        assertEquals("0.2 mL", markSpacingLabel(luer3, 0.2))
+    }
+
+    @Test
+    fun fractionalMarksAreNotRoundedAway() {
+        val halfUnitMarks = insulin30.withMarkSpacing(0.005)
+        assertEquals("0.5 u", formatMark(0.005, halfUnitMarks))
+        assertEquals("0.5 u (0.005 mL)", formatVolume(0.005, halfUnitMarks))
+    }
+
     // Peptide
 
     @Test
     fun peptideDrawMatchesHandCalculation() {
         // 5 mg in 2 mL is 2500 mcg/mL, so 250 mcg is 0.1 mL.
         val result = calculatePeptide("5", "2.0", "250", insulin100, 2.0).ok()
-        assertEquals(2500.0, result.concMcgPerMl, 1e-9)
+        assertEquals(2500.0, result.concPerMl, 1e-9)
         assertEquals(0.1, result.drawMl, 1e-9)
         assertEquals(20, result.dosesInVial)
-        assertEquals(250.0, result.markDoseMcg, 1e-6)
+        assertEquals(250.0, result.markDose, 1e-6)
         assertEquals(10.0, result.weeksOfSupply, 1e-9)
     }
 
@@ -109,6 +157,39 @@ class DoseCalculatorTest {
     fun peptideWithNoWaterIsInvalidNotZeroUnits() {
         val result = calculatePeptide("5", "", "250", insulin100, 2.0)
         assertEquals(listOf("BAC water: Required"), (result as CalcResult.Invalid).problems)
+    }
+
+    @Test
+    fun hghIuConversionMatchesSomatropinMedicalStandard() {
+        val targetIu = 2.0
+        val targetMcg = targetIu * (1000.0 / 3.0)
+        assertEquals(666.666666, targetMcg, 1e-3)
+
+        val result = calculatePeptide("3.33", "1.0", targetMcg.toString(), insulin100, 7.0).ok()
+        assertEquals(0.200, result.drawMl, 1e-2)
+        assertEquals(20.0, result.drawMl * 100.0, 0.1)
+    }
+
+    @Test
+    fun iuVialAndDoseNeedNoConversion() {
+        // 10 IU in 1 mL is 10 IU/mL, so 2 IU is 0.2 mL (20 u on a U-100 syringe).
+        val result = calculatePeptide("10", "1.0", "2", insulin100, 7.0, PeptideUnit.IU).ok()
+        assertEquals(10.0, result.concPerMl, 1e-9)
+        assertEquals(0.2, result.drawMl, 1e-9)
+        assertEquals(2.0, result.markDose, 1e-9)
+        assertEquals(5, result.dosesInVial)
+    }
+
+    @Test
+    fun quickPresetsGiveSensibleDraws() {
+        // Guards against vial and dose units drifting apart again (an IU preset once drew 200 mL).
+        HGH_QUICK_PRESETS.forEach { preset ->
+            val result = calculatePeptide(
+                preset.vialMg, preset.bacWaterMl, preset.defaultDose, insulin100, 7.0, preset.unit
+            ).ok()
+            assertFalse("${preset.id} is over capacity", result.reading.overCapacity)
+            assertTrue("${preset.id} draws ${result.drawMl} mL", result.drawMl in 0.02..1.0)
+        }
     }
 
     @Test

@@ -25,8 +25,8 @@ object AppLock {
             BiometricManager.BIOMETRIC_SUCCESS
 
     /** If the device's screen lock was removed the app opens, rather than shutting the user out for good. */
-    fun needsUnlock(context: Context): Boolean {
-        if (!StorageHelper.loadAppLock(context) || !isAvailable(context)) return false
+    fun needsUnlock(context: Context, lockEnabled: Boolean): Boolean {
+        if (!lockEnabled || !isAvailable(context)) return false
         val stopped = stoppedAt
         return !unlocked ||
             (stopped != null && SystemClock.elapsedRealtime() - stopped > RELOCK_AFTER_MILLIS)

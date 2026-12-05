@@ -30,6 +30,35 @@ data class VialForecast(
     val discardComesFirst: Boolean
 )
 
+/** Which calculator a preset came from. [key] is stored in saved reminders. */
+enum class PresetKind(val key: String, val label: String) {
+    STACK("stack", "Oil Stack"),
+    PEPTIDE("peptide", "Peptide"),
+    BLEND("blend", "Blend");
+
+    companion object {
+        /** Reminders saved before other kinds existed were all linked to oil stack presets. */
+        fun fromKey(key: String?): PresetKind = entries.find { it.key == key } ?: STACK
+    }
+}
+
+/** A saved preset from any calculator, reduced to what a schedule needs. */
+data class SchedulablePreset(
+    val kind: PresetKind,
+    val name: String,
+    val frequency: FrequencyOption?,
+    /** Only oil stack presets store a length; for the others it's chosen with the schedule. */
+    val cycleWeeks: Double?,
+    val dose: LogDoseRequest?
+) {
+    val id: String get() = "${kind.key}:$name"
+}
+
+/** One line of the dose history chart: a compound in one unit, oldest dose first. */
+data class DoseSeries(val compound: String, val unit: String, val points: List<Pair<Long, Double>>) {
+    val id: String get() = "${compound.lowercase()}|$unit"
+}
+
 // ────────────────────────────────────────────────
 // Dates
 // ────────────────────────────────────────────────
@@ -103,19 +132,43 @@ fun ReminderRecord.totalDoses(): Int? {
 }
 
 /** Brings a linked reminder in line with its preset. A preset with no schedule leaves it unchanged. */
-fun ReminderRecord.syncedWith(preset: SavedCycleDto): ReminderRecord {
-    val frequency = FREQUENCY_OPTIONS.find { it.label == preset.frequencyLabel } ?: return this
-    val dose = preset.logRequest(frequency)
+fun ReminderRecord.syncedWith(preset: SchedulablePreset): ReminderRecord {
+    val frequency = preset.frequency ?: return this
+    val dose = preset.dose
     return copy(
-        label = preset.cycleName,
+        label = preset.name,
         frequencyLabel = frequency.label,
-        cycleWeeks = (parsePositive(preset.lengthWeeks) as? DecimalInput.Valid)?.value,
+        cycleWeeks = if (preset.kind == PresetKind.STACK) preset.cycleWeeks else cycleWeeks,
         doseAmount = dose?.doseAmount ?: doseAmount,
         doseUnit = dose?.doseUnit ?: doseUnit,
-        presetName = preset.cycleName,
+        presetName = preset.name,
+        presetKind = preset.kind,
         weekOffsets = weekOffsets.takeIf { it.size.toDouble() == frequency.pinsPerWeek }.orEmpty()
     )
 }
+
+fun ReminderRecord.syncedWith(preset: SavedCycleDto): ReminderRecord = syncedWith(preset.toSchedulable())
+
+/**
+ * One series per compound and unit, so mg and mcg doses never share an axis. Compounds match
+ * ignoring case, and the most recently logged one comes first.
+ */
+fun doseSeries(entries: List<InjectionEntry>): List<DoseSeries> =
+    entries
+        .sortedByDescending { it.takenAtMillis }
+        .mapNotNull { entry ->
+            (parsePositive(entry.doseAmount) as? DecimalInput.Valid)?.value?.let { entry to it }
+        }
+        .groupBy { (entry, _) -> entry.compound.trim().lowercase() to entry.doseUnit }
+        .values
+        .map { doses ->
+            val newest = doses.first().first
+            DoseSeries(
+                compound = newest.compound.trim(),
+                unit = newest.doseUnit,
+                points = doses.map { (entry, amount) -> entry.takenAtMillis to amount }.reversed()
+            )
+        }
 
 /** How many fixed weekdays a schedule can use. Other schedules drift across the week. */
 fun fixedWeekdayCount(frequency: FrequencyOption): Int = when (frequency.pinsPerWeek) {

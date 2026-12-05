@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Release signing: machine-local paths and secrets, never committed.
+/keystore.properties
+/dosagecalculator-password.txt
+*-password.txt
+*.jks
+*.keystore
