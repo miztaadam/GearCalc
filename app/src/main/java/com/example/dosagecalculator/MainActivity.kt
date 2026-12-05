@@ -85,8 +85,8 @@ data class CompoundDataDto(val name: String, val conc: String, val dose: String,
 data class StackSettings(val syringeLabel: String, val frequencyLabel: String, val lengthWeeks: String)
 
 private val PALETTE = listOf(
-    Color(0xFF00E5FF), Color(0xFFB47AFF), Color(0xFF34D399),
-    Color(0xFFFBBF24), Color(0xFFF472B6)
+    Color(0xFFECE9E2), Color(0xFFB9A9D9), Color(0xFFA8C4A0),
+    Color(0xFFD9B872), Color(0xFFD79AAE)
 )
 
 // ────────────────────────────────────────────────
