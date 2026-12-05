@@ -222,5 +222,11 @@ class StorageAndTrackingTest {
         val reminders = parseJsonList(values[TrackingStore.KEY_REMINDERS], ::reminderFromJson)
         assertEquals(0, reminders.skipped)
         assertEquals(listOf(0, 3), reminders.items.single().weekOffsets)
+
+        val summary = summarizeBackup(values, read.exportedAtMillis)
+        assertEquals(3, summary.presets)
+        assertEquals(1, summary.logEntries)
+        assertEquals(1, summary.vials)
+        assertEquals(1, summary.reminders)
     }
 }

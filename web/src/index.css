@@ -259,8 +259,10 @@ button {
   transition: color 0.2s;
 }
 
-.bottom-nav button:hover {
-  color: var(--on-surface);
+@media (hover: hover) and (pointer: fine) {
+  .bottom-nav button:hover {
+    color: var(--on-surface);
+  }
 }
 
 .bottom-nav .nav-pill {
@@ -280,16 +282,16 @@ button {
   background: var(--primary-container);
   color: var(--on-primary-container);
   box-shadow: 0 0 18px -4px var(--glow);
-  animation: pill-in 0.42s var(--ease-spring);
+  animation: pill-in 0.26s var(--ease-out);
 }
 
 .bottom-nav button.active .nav-pill .icon {
-  animation: icon-pop 0.42s var(--ease-spring);
+  animation: icon-pop 0.3s var(--ease-spring);
 }
 
 @keyframes pill-in {
   from {
-    transform: scaleX(0.4);
+    transform: scaleX(0.85);
     opacity: 0;
   }
 }
@@ -336,8 +338,10 @@ button {
   cursor: pointer;
 }
 
-.menu button:hover {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .menu button:hover {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  }
 }
 
 .menu button:focus-visible {
@@ -374,9 +378,11 @@ button {
   transition: background-color 0.2s, color 0.2s;
 }
 
-.top-nav button:hover {
-  color: var(--on-surface);
-  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .top-nav button:hover {
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
 }
 
 .top-nav button.active {
@@ -431,7 +437,7 @@ html.vt-nav::view-transition-new(root) {
   animation: none;
 }
 html.vt-nav::view-transition-old(content) {
-  animation: vt-out 0.16s var(--ease-in) both;
+  animation: vt-out 0.16s var(--ease-out) both;
 }
 html.vt-nav::view-transition-new(content) {
   animation: vt-in 0.36s var(--ease-out) both;
@@ -866,18 +872,20 @@ hr {
   color: var(--snack-action);
 }
 
-.btn.filled:not(:disabled):hover {
-  filter: brightness(1.06);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 24px -6px var(--glow);
-}
+@media (hover: hover) and (pointer: fine) {
+  .btn.filled:not(:disabled):hover {
+    filter: brightness(1.06);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 24px -6px var(--glow);
+  }
 
-.btn.outlined:not(:disabled):hover {
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline));
-  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
-}
+  .btn.outlined:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--outline));
+    background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  }
 
-.btn.text:not(:disabled):hover {
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  .btn.text:not(:disabled):hover {
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+  }
 }
 
 .icon-btn {
@@ -897,15 +905,20 @@ hr {
     transform 0.18s var(--ease-spring);
 }
 
-.icon-btn:hover {
-  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
-  color: var(--on-surface);
+.icon-btn.danger {
+  color: var(--error);
 }
 
-.icon-btn.danger,
-.icon-btn[aria-label^='Delete']:hover,
-.icon-btn[aria-label^='Remove']:hover {
-  color: var(--error);
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover {
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+    color: var(--on-surface);
+  }
+
+  .icon-btn[aria-label^='Delete']:hover,
+  .icon-btn[aria-label^='Remove']:hover {
+    color: var(--error);
+  }
 }
 
 .fab {
@@ -926,18 +939,20 @@ hr {
   cursor: pointer;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 12px 28px -8px var(--glow), 0 4px 12px rgb(0 0 0 / 0.25);
   transition:
-    transform 0.18s var(--ease-spring),
-    filter 0.2s;
-  animation: fab-in 0.5s 0.1s var(--ease-spring) backwards;
+    transform 0.16s var(--ease-out),
+    filter 0.18s ease;
+  animation: fab-in 0.24s 0.06s var(--ease-out) backwards;
 }
 
-.fab:hover {
-  filter: brightness(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .fab:hover {
+    filter: brightness(1.06);
+  }
 }
 
 @keyframes fab-in {
   from {
-    transform: scale(0.6);
+    transform: scale(0.92) translateY(8px);
     opacity: 0;
   }
 }
@@ -996,9 +1011,14 @@ hr {
   transition: color 0.25s;
 }
 
-.segmented button:hover,
 .segmented button.selected {
   color: var(--on-surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .segmented button:hover {
+    color: var(--on-surface);
+  }
 }
 
 /* ── Fields ────────────────────────────────── */
@@ -1017,8 +1037,10 @@ hr {
     box-shadow 0.2s;
 }
 
-.field:hover {
-  border-color: color-mix(in srgb, var(--on-surface-variant) 60%, var(--outline));
+@media (hover: hover) and (pointer: fine) {
+  .field:hover {
+    border-color: color-mix(in srgb, var(--on-surface-variant) 60%, var(--outline));
+  }
 }
 
 .field:focus-within {
@@ -1145,8 +1167,10 @@ hr {
     transform 0.18s var(--ease-spring);
 }
 
-.chip:hover {
-  color: var(--on-surface);
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    color: var(--on-surface);
+  }
 }
 
 .chip.selected {
@@ -1433,8 +1457,10 @@ hr {
   cursor: default;
 }
 
-button.list-main:hover {
-  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  button.list-main:hover {
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
 }
 
 .list-title {
@@ -1644,8 +1670,10 @@ button.list-main:hover {
     border-color 0.2s;
 }
 
-.day:hover {
-  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .day:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
 }
 
 .day-num {
@@ -1701,8 +1729,10 @@ button.list-main:hover {
   transition: background-color 0.15s;
 }
 
-.day-entry:hover {
-  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .day-entry:hover {
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
 }
 
 .day-entry .dose-tag {
@@ -1910,12 +1940,12 @@ progress::-moz-progress-bar {
   background: var(--scrim);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  animation: fade-out 0.24s ease-in forwards;
+  animation: fade-out 0.2s var(--ease-out) forwards;
 }
 
 .sheet-ghost .sheet {
   margin: 0;
-  animation: sheet-down 0.24s var(--ease-in) forwards;
+  animation: sheet-down 0.2s var(--ease-out) forwards;
 }
 
 @keyframes sheet-up {
@@ -2233,10 +2263,12 @@ progress::-moz-progress-bar {
   opacity: 0.72;
 }
 
-.snack-close:hover {
-  opacity: 1;
-  color: var(--on-snack);
-  background: color-mix(in srgb, var(--on-snack) 12%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .snack-close:hover {
+    opacity: 1;
+    color: var(--on-snack);
+    background: color-mix(in srgb, var(--on-snack) 12%, transparent);
+  }
 }
 
 @keyframes snack-in {
@@ -2247,7 +2279,7 @@ progress::-moz-progress-bar {
 }
 
 .snackbar.leaving {
-  animation: snack-out 0.22s var(--ease-in) forwards;
+  animation: snack-out 0.18s var(--ease-out) forwards;
 }
 
 @keyframes snack-out {
@@ -2395,12 +2427,25 @@ progress::-moz-progress-bar {
   }
 }
 
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .chip {
+    min-height: 36px;
+    padding: 0 13px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after,
   .sheet::backdrop {
     animation: none !important;
-    transition: none !important;
+    transition-property: opacity, color, background-color, border-color !important;
+    transition-duration: 0.12s !important;
   }
 }

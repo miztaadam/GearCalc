@@ -75,6 +75,8 @@ fun parsePositive(input: String): DecimalInput {
 
 fun fieldError(input: String): String? = (parsePositive(input) as? DecimalInput.Problem)?.message
 
+fun positiveOrNull(input: String): Double? = (parsePositive(input) as? DecimalInput.Valid)?.value
+
 sealed interface CalcResult<out T> {
     data class Ok<T>(val value: T) : CalcResult<T>
     data class Invalid(val problems: List<String>) : CalcResult<Nothing>
@@ -138,10 +140,22 @@ fun formatMark(volumeMl: Double, syringe: SyringeOption): String =
         String.format(Locale.US, "%.1f mL", volumeMl)
     }
 
+enum class WarningSeverity { CRITICAL, ADVISORY }
+
+fun classifyWarning(warning: String): WarningSeverity = when {
+    warning.startsWith("Over capacity") ||
+        warning.startsWith("Too small to measure") ||
+        warning.startsWith("Dose exceeds vial") ||
+        warning.contains("(0 at nearest mark)") ||
+        warning.startsWith("Past discard") -> WarningSeverity.CRITICAL
+    else -> WarningSeverity.ADVISORY
+}
+
 fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<String> {
     val warnings = mutableListOf<String>()
     if (reading.overCapacity) {
         warnings += "Over capacity: won't fit in a ${syringe.label}. Split the dose or use a larger syringe."
+        return warnings
     }
     if (reading.belowSmallestMark) {
         warnings += "Too small to measure: below the smallest mark on this syringe."
@@ -155,10 +169,28 @@ fun readingWarnings(reading: SyringeReading, syringe: SyringeOption): List<Strin
     return warnings
 }
 
+fun peptideWarnings(result: PeptideResult, syringe: SyringeOption): List<String> {
+    val warnings = mutableListOf<String>()
+    if (result.dosesInVial == 0) {
+        warnings += "Dose exceeds vial contents: this draw is larger than the entire reconstituted vial."
+    }
+    warnings += readingWarnings(result.reading, syringe)
+    return warnings
+}
+
+fun blendWarnings(result: BlendResult, syringe: SyringeOption): List<String> {
+    val warnings = mutableListOf<String>()
+    if (result.dosesInVial == 0) {
+        warnings += "Dose exceeds vial contents: this draw is larger than the entire reconstituted vial."
+    }
+    warnings += readingWarnings(result.reading, syringe)
+    return warnings
+}
+
 /** Total-volume warnings plus per-compound mark warnings for multi-compound stacks. */
 fun stackWarnings(result: StackResult, syringe: SyringeOption): List<String> {
     val warnings = readingWarnings(result.total, syringe).toMutableList()
-    if (result.lines.size <= 1) return warnings
+    if (result.total.overCapacity || result.lines.size <= 1) return warnings
     result.lines.forEachIndexed { idx, line ->
         val label = line.name.trim().ifEmpty { "Compound ${idx + 1}" }
         if (line.markDeliveredMg <= EPSILON) {
@@ -176,6 +208,71 @@ fun stackWarnings(result: StackResult, syringe: SyringeOption): List<String> {
         }
     }
     return warnings
+}
+
+/**
+ * Recommends a better syringe when the current one is over capacity, below its smallest mark,
+ * or more than 5% off the nearest printed mark. Returns null if the current syringe is already
+ * suitable or no available syringe improves on it.
+ */
+fun recommendSyringe(volumeMl: Double, current: SyringeOption): SyringeOption? {
+    if (!volumeMl.isFinite() || volumeMl <= 0.0) return null
+    val curReading = readSyringe(volumeMl, current)
+    val curErr = curReading.offMarkFraction
+    val needsSwitch = curReading.overCapacity || curReading.belowSmallestMark || curErr > OFF_MARK_WARNING_FRACTION
+    if (!needsSwitch) return null
+
+    val candidates = SYRINGE_OPTIONS.filter { s ->
+        val r = readSyringe(volumeMl, s)
+        !r.overCapacity && !r.belowSmallestMark
+    }
+    if (candidates.isEmpty()) return null
+
+    val best = candidates.sortedWith(
+        Comparator { a, b ->
+            val errA = readSyringe(volumeMl, a).offMarkFraction
+            val errB = readSyringe(volumeMl, b).offMarkFraction
+            if (abs(errA - errB) > 0.005) errA.compareTo(errB) else a.capacityMl.compareTo(b.capacityMl)
+        }
+    ).first()
+    if (best.label == current.label) return null
+    if (curReading.overCapacity || curReading.belowSmallestMark) return best
+    val bestErr = readSyringe(volumeMl, best).offMarkFraction
+    return best.takeIf { bestErr + EPSILON < curErr }
+}
+
+private val CLEAN_BAC_CANDIDATES = listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
+
+data class CleanBacSuggestion(val bacMl: Double, val drawMl: Double)
+
+/**
+ * Suggests a practical BAC water volume (mL) that lands on a clean printed syringe mark
+ * with comfortable visual resolution.
+ */
+fun suggestCleanBacWater(
+    vialMg: Double,
+    doseMcg: Double,
+    syringe: SyringeOption
+): CleanBacSuggestion? {
+    if (!vialMg.isFinite() || vialMg <= 0.0 || !doseMcg.isFinite() || doseMcg <= 0.0) return null
+    val totalMcg = vialMg * 1000.0
+    if (doseMcg > totalMcg + EPSILON) return null
+
+    var best: CleanBacSuggestion? = null
+    var bestScore = Double.POSITIVE_INFINITY
+    val idealMl = if (syringe.isU100) minOf(0.15, syringe.capacityMl * 0.4) else syringe.capacityMl * 0.25
+    for (bacMl in CLEAN_BAC_CANDIDATES) {
+        val drawMl = (doseMcg * bacMl) / totalMcg
+        val r = readSyringe(drawMl, syringe)
+        if (r.overCapacity || r.belowSmallestMark) continue
+        if (r.offMarkFraction > 0.005) continue
+        val score = abs(drawMl - idealMl) + if (drawMl < 0.05) 0.5 else 0.0
+        if (score < bestScore) {
+            bestScore = score
+            best = CleanBacSuggestion(bacMl, drawMl)
+        }
+    }
+    return best
 }
 
 // ────────────────────────────────────────────────
@@ -333,6 +430,7 @@ fun calculateStack(
     if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
 
     val totalPins = floor(cycleWeeks * frequency.pinsPerWeek + EPSILON).toInt()
+    if (totalPins < 1) return CalcResult.Invalid(listOf("Length: Too short for even one injection"))
     var runningMl = 0.0
     var previousMarkMl = 0.0
     val lines = compounds.mapIndexed { idx, compound ->

@@ -12,8 +12,16 @@ import org.json.JSONObject
 private const val BACKUP_FORMAT = 1
 private const val MAX_BACKUP_CHARS = 5_000_000
 
+data class BackupSummary(
+    val exportedAtMillis: Long?,
+    val presets: Int,
+    val logEntries: Int,
+    val vials: Int,
+    val reminders: Int
+)
+
 sealed interface BackupRead {
-    data class Valid(val values: Map<String, String>) : BackupRead
+    data class Valid(val values: Map<String, String>, val exportedAtMillis: Long? = null) : BackupRead
     data class Failed(val message: String) : BackupRead
 }
 
@@ -43,7 +51,8 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
                 if (values.isEmpty()) {
                     BackupRead.Failed("That backup has nothing to restore.")
                 } else {
-                    BackupRead.Valid(values)
+                    val exportedAt = root.optLong("exportedAt", -1L).takeIf { it > 0L }
+                    BackupRead.Valid(values, exportedAt)
                 }
             }
         }
@@ -54,6 +63,29 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
 
 private fun requireJson(value: String) {
     if (value.trimStart().startsWith("[")) JSONArray(value) else JSONObject(value)
+}
+
+private fun countArray(json: String?): Int {
+    if (json.isNullOrBlank()) return 0
+    return runCatching { JSONArray(json).length() }.getOrDefault(0)
+}
+
+private fun countObjectKeys(json: String?): Int {
+    if (json.isNullOrBlank()) return 0
+    return runCatching { JSONObject(json).length() }.getOrDefault(0)
+}
+
+fun summarizeBackup(values: Map<String, String>, exportedAtMillis: Long? = null): BackupSummary {
+    val presets = countArray(values["saved_cycles_list"]) +
+        countArray(values["saved_blend_presets_v2"]) +
+        countObjectKeys(values["saved_peptide_presets"])
+    return BackupSummary(
+        exportedAtMillis = exportedAtMillis,
+        presets = presets,
+        logEntries = countArray(values[TrackingStore.KEY_LOG]),
+        vials = countArray(values[TrackingStore.KEY_VIALS]),
+        reminders = countArray(values[TrackingStore.KEY_REMINDERS])
+    )
 }
 
 object BackupManager {

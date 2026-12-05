@@ -1,11 +1,14 @@
 package com.example.dosagecalculator
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -23,15 +26,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.dosagecalculator.ui.theme.LocalGearColors
 import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val TAKEN_COLOR = Color(0xFF34D399)
-private val DUE_COLOR = Color(0xFFFBBF24)
 private const val OVERDUE_LOOKBACK_DAYS = 8
+private const val MAX_PIP_COUNT = 120
 
 private fun DoseStatus.label(): String = when (this) {
     DoseStatus.TAKEN -> "Taken"
@@ -41,15 +44,20 @@ private fun DoseStatus.label(): String = when (this) {
 }
 
 @Composable
-private fun DoseStatus.color(): Color = when (this) {
-    DoseStatus.TAKEN -> TAKEN_COLOR
-    DoseStatus.DUE -> DUE_COLOR
-    DoseStatus.MISSED -> MaterialTheme.colorScheme.error
-    DoseStatus.UPCOMING -> MaterialTheme.colorScheme.onSurfaceVariant
+private fun DoseStatus.color(): Color {
+    val gear = LocalGearColors.current
+    return when (this) {
+        DoseStatus.TAKEN -> gear.taken
+        DoseStatus.DUE -> gear.due
+        DoseStatus.MISSED -> MaterialTheme.colorScheme.error
+        DoseStatus.UPCOMING -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DoseCalendar(viewModel: TrackerViewModel) {
+    val gear = LocalGearColors.current
     val now = System.currentTimeMillis()
     val today = startOfDay(now)
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -58,7 +66,7 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
     val reminders = viewModel.reminders.filter { it.enabled }
     val entries = viewModel.entries
 
-    val month = remember(monthOffset) {
+    val month = remember(monthOffset, today) {
         Calendar.getInstance().apply {
             timeInMillis = today
             set(Calendar.DAY_OF_MONTH, 1)
@@ -81,57 +89,97 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 92.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (reminders.isEmpty()) {
             Text(
                 "Add a reminder to see scheduled doses here.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
 
         if (dueNow.isNotEmpty()) {
-            SectionCard("DUE NOW") {
+            SectionCard(title = "Due now", accentStripColor = gear.due) {
                 dueNow.forEach { dose ->
                     DoseRow(
-                        dose,
-                        onLog = { viewModel.startDraftForReminder(dose.reminderId) }
+                        dose = dose,
+                        onLog = { viewModel.startDraftForReminder(dose.reminderId, dose.atMillis) }
                     )
                 }
             }
         }
 
         val cycles = reminders.mapNotNull { reminder ->
-            cycleProgress(reminder, entries, now)?.let { reminder to it }
+            val total = reminder.totalDoses() ?: return@mapNotNull null
+            val doses = scheduledDoses(reminder, entries, Long.MIN_VALUE, Long.MAX_VALUE, now)
+            val progress = CycleProgress(
+                taken = doses.count { it.status == DoseStatus.TAKEN },
+                missed = doses.count { it.status == DoseStatus.MISSED },
+                total = total
+            )
+            Triple(reminder, progress, doses)
         }
         if (cycles.isNotEmpty()) {
-            SectionCard("CYCLE PROGRESS") {
-                cycles.forEach { (reminder, progress) -> CycleRow(reminder.label, progress) }
+            SectionCard("Cycle progress") {
+                cycles.forEach { (reminder, progress, doses) ->
+                    CycleRow(reminder.label, progress, doses)
+                }
             }
         }
 
-        SectionCard("CALENDAR") {
+        SectionCard("Calendar") {
             MonthHeader(
                 title = SimpleDateFormat("LLLL yyyy", Locale.getDefault()).format(Date(monthStart)),
+                showTodayButton = monthOffset != 0,
+                onToday = {
+                    monthOffset = 0
+                    selectedDay = today
+                },
                 onPrevious = { monthOffset-- },
                 onNext = { monthOffset++ }
             )
-            MonthGrid(
-                month = month,
-                today = today,
-                selectedDay = selectedDay,
-                dosesByDay = dosesByDay,
-                entriesByDay = entriesByDay,
-                onSelect = { selectedDay = it }
-            )
+            AnimatedContent(
+                targetState = monthOffset,
+                transitionSpec = {
+                    val dir = if (targetState >= initialState) 1 else -1
+                    GearMotion.directionalSlide(dir)
+                },
+                label = "CalendarMonthSlide"
+            ) { offset ->
+                val activeMonth = remember(offset, today) {
+                    Calendar.getInstance().apply {
+                        timeInMillis = today
+                        set(Calendar.DAY_OF_MONTH, 1)
+                        add(Calendar.MONTH, offset)
+                    }
+                }
+                val activeStart = activeMonth.timeInMillis
+                val activeEnd = (activeMonth.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
+                val activeDosesByDay = reminders
+                    .flatMap { scheduledDoses(it, entries, activeStart, activeEnd, now) }
+                    .groupBy { startOfDay(it.atMillis) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    MonthGrid(
+                        month = activeMonth,
+                        today = today,
+                        selectedDay = selectedDay,
+                        dosesByDay = activeDosesByDay,
+                        entriesByDay = entriesByDay,
+                        onSelect = { selectedDay = it }
+                    )
+                }
+            }
+            HorizontalDivider(color = gear.hairline)
             Legend()
         }
 
         val dayDoses = dosesByDay[selectedDay].orEmpty()
         val dayEntries = entriesByDay[selectedDay].orEmpty()
-        SectionCard(formatDate(selectedDay).uppercase()) {
+        val selectedTitle = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date(selectedDay))
+        SectionCard(selectedTitle) {
             if (dayDoses.isEmpty() && dayEntries.isEmpty()) {
                 Text(
                     "Nothing scheduled or logged.",
@@ -141,22 +189,40 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
             }
             dayDoses.forEach { dose ->
                 DoseRow(
-                    dose,
+                    dose = dose,
                     onLog = {
                         viewModel.startDraftForReminder(dose.reminderId, dose.atMillis)
                     }.takeIf { dose.status == DoseStatus.DUE || dose.status == DoseStatus.MISSED }
                 )
             }
             dayEntries.forEach { entry ->
-                Text(
-                    "${formatTime(entry.takenAtMillis)}  ${entry.compound}: " +
-                        "${entry.doseAmount} ${entry.doseUnit}",
-                    style = MaterialTheme.typography.bodyMedium,
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { viewModel.startEditing(entry) }
-                        .padding(vertical = 4.dp)
-                )
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = formatTime(entry.takenAtMillis),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(62.dp)
+                    )
+                    Text(
+                        text = entry.compound,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        text = "${entry.doseAmount} ${entry.doseUnit}",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         }
     }
@@ -167,14 +233,14 @@ private fun DoseRow(dose: ScheduledDose, onLog: (() -> Unit)?) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         StatusDot(dose.status.color(), size = 10)
         Column(modifier = Modifier.weight(1f)) {
-            Text(dose.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(dose.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 "${dose.status.label()}  •  ${formatDate(dose.atMillis)}, ${formatTime(dose.atMillis)}",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -184,27 +250,76 @@ private fun DoseRow(dose: ScheduledDose, onLog: (() -> Unit)?) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CycleRow(label: String, progress: CycleProgress) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        LinearProgressIndicator(
-            progress = {
-                if (progress.total > 0) progress.taken.toFloat() / progress.total else 0f
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            "${progress.taken} of ${progress.total} doses" +
-                if (progress.missed > 0) ", ${progress.missed} missed" else "",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun CycleRow(
+    label: String,
+    progress: CycleProgress,
+    doses: List<ScheduledDose>
+) {
+    val gear = LocalGearColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "${progress.taken} of ${progress.total} doses" +
+                    if (progress.missed > 0) ", ${progress.missed} missed" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (doses.isNotEmpty() && doses.size <= MAX_PIP_COUNT) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription = "$label: ${progress.taken} of ${progress.total} doses taken"
+                    },
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                doses.forEach { dose ->
+                    val pipColor = when (dose.status) {
+                        DoseStatus.TAKEN -> gear.taken
+                        DoseStatus.DUE -> gear.due
+                        DoseStatus.MISSED -> MaterialTheme.colorScheme.error
+                        DoseStatus.UPCOMING -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .width(12.dp)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(pipColor)
+                    )
+                }
+            }
+        } else {
+            LinearProgressIndicator(
+                progress = {
+                    if (progress.total > 0) progress.taken.toFloat() / progress.total else 0f
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+        }
     }
 }
 
 @Composable
-private fun MonthHeader(title: String, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthHeader(
+    title: String,
+    showTodayButton: Boolean,
+    onToday: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -216,7 +331,28 @@ private fun MonthHeader(title: String, onPrevious: () -> Unit, onNext: () -> Uni
                 contentDescription = "Previous month"
             )
         }
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (showTodayButton) {
+                Surface(
+                    onClick = onToday,
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        "Today",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
         IconButton(onClick = onNext) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -248,7 +384,7 @@ private fun MonthGrid(
                 name,
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -259,7 +395,7 @@ private fun MonthGrid(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .aspectRatio(1.2f),
+                        .aspectRatio(1.15f),
                     contentAlignment = Alignment.Center
                 ) {
                     if (dayOfMonth != null) {
@@ -294,8 +430,11 @@ private fun DayCell(
     val summary = (listOf("$dayOfMonth") + statuses.map { it.label() } +
         listOfNotNull("Logged".takeIf { hasEntry && DoseStatus.TAKEN !in statuses }))
         .joinToString(", ")
-    val selectedModifier = if (isSelected) {
-        Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+
+    val cellModifier = if (isSelected) {
+        Modifier
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
+            .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
     } else {
         Modifier
     }
@@ -304,22 +443,31 @@ private fun DayCell(
         modifier = Modifier
             .fillMaxSize()
             .padding(2.dp)
-            .clip(CircleShape)
-            .then(selectedModifier)
+            .clip(RoundedCornerShape(12.dp))
+            .then(cellModifier)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = summary },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        Text(
-            "$dayOfMonth",
-            fontSize = 13.sp,
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-            color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-        )
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                "$dayOfMonth",
+                fontSize = 13.sp,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        }
         Row(
             modifier = Modifier.height(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             statuses.forEach { StatusDot(it.color(), size = 5) }
             if (hasEntry && DoseStatus.TAKEN !in statuses) {
@@ -329,11 +477,13 @@ private fun DayCell(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend() {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         DoseStatus.entries.forEach { status ->
             Row(
@@ -343,10 +493,21 @@ private fun Legend() {
                 StatusDot(status.color(), size = 8)
                 Text(
                     status.label(),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            StatusDot(MaterialTheme.colorScheme.primary, size = 8)
+            Text(
+                "Logged",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

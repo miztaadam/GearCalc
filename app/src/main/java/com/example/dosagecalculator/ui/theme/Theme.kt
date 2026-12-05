@@ -1,50 +1,69 @@
 package com.example.dosagecalculator.ui.theme
 
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 
-private val PremiumDarkColorScheme = darkColorScheme(
-    primary = PrimaryTeal,
-    onPrimary = OnPrimaryTeal,
-    primaryContainer = PrimaryContainer,
-    secondary = PrimaryTeal,
-    secondaryContainer = PrimaryContainer,
+private val GearDarkColorScheme = darkColorScheme(
+    primary = PrimaryCyanDark,
+    onPrimary = OnPrimaryDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = OnPrimaryContainerDark,
+    secondary = PrimaryCyanDark,
+    onSecondary = OnPrimaryDark,
+    secondaryContainer = PrimaryContainerDark,
     onSecondaryContainer = OnPrimaryContainerDark,
-    background = SurfaceDark,
-    surface = SurfaceContainerDark,
-    surfaceVariant = SurfaceContainerHigh,
-    onBackground = TextPrimary,
-    onSurface = TextPrimary,
-    onSurfaceVariant = TextSecondary
+    background = BackgroundDark,
+    surface = SurfaceDark,
+    surfaceContainer = SurfaceDark,
+    surfaceContainerLow = SurfaceDark,
+    surfaceContainerHigh = SurfaceElevatedDark,
+    surfaceContainerHighest = SurfaceVariantDark,
+    surfaceVariant = SurfaceVariantDark,
+    outline = OutlineDark,
+    outlineVariant = HairlineDark,
+    onBackground = TextPrimaryDark,
+    onSurface = TextPrimaryDark,
+    onSurfaceVariant = TextSecondaryDark,
+    error = ErrorDark,
+    onError = OnErrorDark
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightPrimary,
-    secondaryContainer = LightPrimaryContainer,
-    onSecondaryContainer = LightOnPrimaryContainer,
-    background = LightBackground,
-    surface = LightSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onBackground = LightOnSurface,
-    onSurface = LightOnSurface,
-    onSurfaceVariant = LightOnSurfaceVariant
+private val GearLightColorScheme = lightColorScheme(
+    primary = PrimaryCyanLight,
+    onPrimary = OnPrimaryLight,
+    primaryContainer = PrimaryContainerLight,
+    onPrimaryContainer = OnPrimaryContainerLight,
+    secondary = PrimaryCyanLight,
+    onSecondary = OnPrimaryLight,
+    secondaryContainer = PrimaryContainerLight,
+    onSecondaryContainer = OnPrimaryContainerLight,
+    background = BackgroundLight,
+    surface = SurfaceLight,
+    surfaceContainer = SurfaceLight,
+    surfaceContainerLow = SurfaceLight,
+    surfaceContainerHigh = SurfaceElevatedLight,
+    surfaceContainerHighest = SurfaceVariantLight,
+    surfaceVariant = SurfaceVariantLight,
+    outline = OutlineLight,
+    outlineVariant = HairlineLight,
+    onBackground = TextPrimaryLight,
+    onSurface = TextPrimaryLight,
+    onSurfaceVariant = TextSecondaryLight,
+    error = ErrorLight,
+    onError = OnErrorLight
 )
 
 @Composable
 fun DosagecalculatorTheme(
-    darkTheme: Boolean = true, // Forced default to dark mode for that premium tool feel, or keep isSystemInDarkTheme()
-    dynamicColor: Boolean = false, // Turned off by default so your custom premium palette always stays uniform!
+    darkTheme: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -52,13 +71,16 @@ fun DosagecalculatorTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> PremiumDarkColorScheme
-        else -> LightColorScheme
+        darkTheme -> GearDarkColorScheme
+        else -> GearLightColorScheme
     }
+    val extendedColors = if (darkTheme) DarkGearExtendedColors else LightGearExtendedColors
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalGearColors provides extendedColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

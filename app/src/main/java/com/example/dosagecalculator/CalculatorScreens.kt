@@ -1,7 +1,9 @@
 package com.example.dosagecalculator
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -9,7 +11,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,7 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.dosagecalculator.ui.theme.LocalGearColors
 import java.util.Locale
+import kotlin.math.abs
 
 typealias LogDoseAction = (LogDoseRequest) -> Unit
 
@@ -32,12 +40,26 @@ typealias AddVialAction = (
     frequency: FrequencyOption
 ) -> Unit
 
+private val CONC_PRESETS = listOf("50", "100", "150", "200", "250", "300", "400", "500")
+private val VIAL_MG_PRESETS = listOf("2", "5", "10")
+private val BAC_ML_PRESETS = listOf("1", "2", "3")
+private val DOSE_MCG_PRESETS = listOf("100", "250", "500")
+
 @Composable
 private fun AddToVialsButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    val interaction = remember { MutableInteractionSource() }
+    OutlinedButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .tactilePress(interaction)
+    ) {
         Icon(
             Icons.Default.Add,
             contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(ButtonDefaults.IconSize)
         )
         Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
@@ -61,13 +83,115 @@ private fun CalculatorColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ColourDot(color: Color) {
+private fun ColourDot(color: Color, sizeDp: Int = 10) {
     Box(
         modifier = Modifier
-            .size(12.dp)
+            .size(sizeDp.dp)
             .clip(CircleShape)
             .background(color)
     )
+}
+
+@Composable
+private fun QuickChipsRow(
+    values: List<String>,
+    unit: String,
+    currentInput: String,
+    onSelect: (String) -> Unit,
+    trailingChip: (@Composable () -> Unit)? = null
+) {
+    val currentNum = positiveOrNull(currentInput)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        values.forEach { preset ->
+            val selected = currentNum != null && abs(currentNum - preset.toDouble()) < EPSILON
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(preset) },
+                leadingIcon = if (selected) {
+                    {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null,
+                label = { Text("$preset $unit") },
+                shape = RoundedCornerShape(10.dp)
+            )
+        }
+        trailingChip?.invoke()
+    }
+}
+
+@Composable
+private fun CleanBacChip(
+    suggestion: CleanBacSuggestion,
+    syringe: SyringeOption,
+    onApply: () -> Unit
+) {
+    AssistChip(
+        onClick = onApply,
+        leadingIcon = {
+            Icon(
+                Icons.Default.AutoFixHigh,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        },
+        label = {
+            Text(
+                "Clean mark: ${trimNumber(suggestion.bacMl)} mL → ${formatMark(suggestion.drawMl, syringe)}",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(10.dp)
+    )
+}
+
+@Composable
+private fun CompoundCard(
+    accentColor: Color,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val gear = LocalGearColors.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, gear.hairline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 14.dp)
+                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content
+            )
+        }
+    }
 }
 
 // ────────────────────────────────────────────────
@@ -80,9 +204,10 @@ fun MultiCompoundStackScreen(
     onLogDose: LogDoseAction,
     onAddVial: AddVialAction
 ) {
-    val concPresets = listOf("50", "100", "150", "200", "250", "300", "400", "500")
+    val gear = LocalGearColors.current
     val syringe = viewModel.selectedSyringe
     val result = viewModel.result
+    val addInteraction = remember { MutableInteractionSource() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
@@ -100,6 +225,7 @@ fun MultiCompoundStackScreen(
                         )
                     },
                     currentLasts = (result as? CalcResult.Ok)?.value?.let(::stackLastsLabel),
+                    activePreset = viewModel.activePreset,
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },
@@ -148,105 +274,111 @@ fun MultiCompoundStackScreen(
                 }
 
                 viewModel.compounds.forEachIndexed { index, item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    val spineColor = gear.compoundAt(index)
+                    val safeName = item.name.trim().ifEmpty { "Compound ${index + 1}" }
+                    CompoundCard(accentColor = spineColor) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ColourDot(item.color)
-                                OutlinedTextField(
-                                    value = item.name,
-                                    onValueChange = {
-                                        item.name = it
-                                        viewModel.saveActive()
-                                    },
-                                    label = { Text("Name") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (viewModel.compounds.size > 1) {
-                                    IconButton(onClick = { viewModel.removeCompound(index) }) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove ${item.name}",
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    }
+                            OutlinedTextField(
+                                value = item.name,
+                                onValueChange = {
+                                    item.name = it
+                                    viewModel.saveActive()
+                                },
+                                label = { Text("Name") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (viewModel.compounds.size > 1) {
+                                IconButton(
+                                    onClick = { viewModel.moveCompound(index, -1) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(
+                                        Icons.Default.KeyboardArrowUp,
+                                        contentDescription = "Move $safeName up"
+                                    )
                                 }
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                concPresets.forEach { preset ->
-                                    FilterChip(
-                                        selected = item.concInput == preset,
-                                        onClick = {
-                                            item.concInput = preset
-                                            viewModel.saveActive()
-                                        },
-                                        label = { Text("$preset mg/mL") }
+                                IconButton(
+                                    onClick = { viewModel.moveCompound(index, 1) },
+                                    enabled = index < viewModel.compounds.lastIndex
+                                ) {
+                                    Icon(
+                                        Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Move $safeName down"
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.removeCompound(index) }) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Remove $safeName",
+                                        tint = MaterialTheme.colorScheme.error
                                     )
                                 }
                             }
+                        }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                DecimalField(
-                                    value = item.concInput,
-                                    onValueChange = {
-                                        item.concInput = it
-                                        viewModel.saveActive()
-                                    },
-                                    label = "mg/mL",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                DecimalField(
-                                    value = item.weeklyDoseInput,
-                                    onValueChange = {
-                                        item.weeklyDoseInput = it
-                                        viewModel.saveActive()
-                                    },
-                                    label = "mg/week",
-                                    modifier = Modifier.weight(1f)
-                                )
-                                DecimalField(
-                                    value = item.vialMlInput,
-                                    onValueChange = {
-                                        item.vialMlInput = it
-                                        viewModel.saveActive()
-                                    },
-                                    label = "Vial mL",
-                                    modifier = Modifier.weight(1f)
-                                )
+                        QuickChipsRow(
+                            values = CONC_PRESETS,
+                            unit = "mg/mL",
+                            currentInput = item.concInput,
+                            onSelect = { preset ->
+                                item.concInput = preset
+                                viewModel.saveActive()
                             }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DecimalField(
+                                value = item.concInput,
+                                onValueChange = {
+                                    item.concInput = it
+                                    viewModel.saveActive()
+                                },
+                                label = "mg/mL",
+                                modifier = Modifier.weight(1f)
+                            )
+                            DecimalField(
+                                value = item.weeklyDoseInput,
+                                onValueChange = {
+                                    item.weeklyDoseInput = it
+                                    viewModel.saveActive()
+                                },
+                                label = "mg/week",
+                                modifier = Modifier.weight(1f)
+                            )
+                            DecimalField(
+                                value = item.vialMlInput,
+                                onValueChange = {
+                                    item.vialMlInput = it
+                                    viewModel.saveActive()
+                                },
+                                label = "Vial mL",
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
 
                 OutlinedButton(
                     onClick = { viewModel.addCompound() },
-                    modifier = Modifier.fillMaxWidth()
+                    interactionSource = addInteraction,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tactilePress(addInteraction)
                 ) {
                     Icon(
                         Icons.Default.Add,
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
                     Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
@@ -254,17 +386,20 @@ fun MultiCompoundStackScreen(
                 }
 
                 if (result is CalcResult.Ok) {
-                    SectionCard("CUMULATIVE DRAW & SCHEDULE") {
+                    SectionCard("Cumulative draw & schedule") {
                         Text(
                             "${result.value.totalPins} injections scheduled",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         result.value.lines.forEachIndexed { idx, line ->
-                            StackLineRow(idx, line, syringe)
+                            if (idx > 0) {
+                                HorizontalDivider(color = gear.hairline)
+                            }
+                            StackLineRow(idx, line, syringe, gear.compoundAt(idx))
                             AddToVialsButton(onClick = {
                                 onAddVial(
-                                    line.name,
+                                    line.name.trim().ifEmpty { "Compound ${idx + 1}" },
                                     viewModel.compounds.getOrNull(idx)?.vialMlInput.orEmpty(),
                                     line.drawMl,
                                     viewModel.selectedFrequency
@@ -281,13 +416,14 @@ fun MultiCompoundStackScreen(
             syringe = syringe,
             reading = output?.total,
             segments = output?.lines.orEmpty().mapIndexed { idx, line ->
-                SyringeSegment(
-                    line.drawMl,
-                    viewModel.compounds.getOrNull(idx)?.color ?: MaterialTheme.colorScheme.primary
-                )
+                SyringeSegment(line.drawMl, gear.compoundAt(idx))
             },
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             warnings = output?.let { stackWarnings(it, syringe) },
+            onSelectSyringe = { next ->
+                viewModel.selectedSyringe = next
+                viewModel.saveSettings()
+            },
             onLogDose = {
                 output?.let { onLogDose(stackLogRequest(it)) }
             }
@@ -296,22 +432,36 @@ fun MultiCompoundStackScreen(
 }
 
 @Composable
-private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption) {
+private fun StackLineRow(
+    index: Int,
+    line: CompoundLine,
+    syringe: SyringeOption,
+    accentColor: Color
+) {
+    val gear = LocalGearColors.current
+    val safeName = line.name.trim().ifEmpty { "Compound ${index + 1}" }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "${index + 1}. ${line.name}",
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColourDot(accentColor, sizeDp = 10)
+                Text(
+                    "${index + 1}. $safeName",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, gear.hairline),
                 modifier = Modifier.padding(start = 8.dp)
             ) {
                 Column(
@@ -319,19 +469,19 @@ private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption)
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        "PULL TO",
-                        fontSize = 9.sp,
+                        "Pull to",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         formatVolume(line.reading.exactMl, syringe),
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         "Nearest mark ${formatMark(line.reading.markMl, syringe)}",
-                        fontSize = 10.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -345,7 +495,7 @@ private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption)
                 line.weeksOfSupply,
                 line.vialsForCycle
             ),
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
@@ -355,7 +505,7 @@ private fun StackLineRow(index: Int, line: CompoundLine, syringe: SyringeOption)
                 line.pinMg,
                 line.markDeliveredMg
             ),
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -373,6 +523,14 @@ fun PeptideReconstitutionScreen(
 ) {
     val syringe = viewModel.selectedSyringe
     val result = viewModel.result
+    val vialMg = positiveOrNull(viewModel.vialMgInput)
+    val bacMl = positiveOrNull(viewModel.bacWaterMlInput)
+    val doseMcg = positiveOrNull(viewModel.desiredDoseMcgInput)
+    val cleanBac = if (vialMg != null && doseMcg != null) {
+        suggestCleanBacWater(vialMg, doseMcg, syringe)
+    } else null
+    val cleanBacSuggestion = cleanBac?.takeIf { bacMl == null || abs(it.bacMl - bacMl) > EPSILON }
+    val safeName = viewModel.peptideName.trim().ifEmpty { "Peptide" }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
@@ -387,6 +545,7 @@ fun PeptideReconstitutionScreen(
                         )
                     },
                     currentLasts = (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) },
+                    activePreset = viewModel.activePreset,
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },
@@ -395,7 +554,7 @@ fun PeptideReconstitutionScreen(
                     onDelete = viewModel::deletePreset
                 )
 
-                SectionCard("RECONSTITUTION") {
+                SectionCard("Reconstitution") {
                     OutlinedTextField(
                         value = viewModel.peptideName,
                         onValueChange = {
@@ -404,6 +563,7 @@ fun PeptideReconstitutionScreen(
                         },
                         label = { Text("Name") },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     DecimalField(
@@ -415,6 +575,15 @@ fun PeptideReconstitutionScreen(
                         label = "Vial (mg)",
                         modifier = Modifier.fillMaxWidth()
                     )
+                    QuickChipsRow(
+                        values = VIAL_MG_PRESETS,
+                        unit = "mg",
+                        currentInput = viewModel.vialMgInput,
+                        onSelect = {
+                            viewModel.vialMgInput = it
+                            viewModel.saveActive()
+                        }
+                    )
                     DecimalField(
                         value = viewModel.bacWaterMlInput,
                         onValueChange = {
@@ -424,6 +593,27 @@ fun PeptideReconstitutionScreen(
                         label = "BAC Water (mL)",
                         modifier = Modifier.fillMaxWidth()
                     )
+                    QuickChipsRow(
+                        values = BAC_ML_PRESETS,
+                        unit = "mL",
+                        currentInput = viewModel.bacWaterMlInput,
+                        onSelect = {
+                            viewModel.bacWaterMlInput = it
+                            viewModel.saveActive()
+                        },
+                        trailingChip = cleanBacSuggestion?.let { suggestion ->
+                            {
+                                CleanBacChip(
+                                    suggestion = suggestion,
+                                    syringe = syringe,
+                                    onApply = {
+                                        viewModel.bacWaterMlInput = trimNumber(suggestion.bacMl)
+                                        viewModel.saveActive()
+                                    }
+                                )
+                            }
+                        }
+                    )
                     DecimalField(
                         value = viewModel.desiredDoseMcgInput,
                         onValueChange = {
@@ -432,6 +622,15 @@ fun PeptideReconstitutionScreen(
                         },
                         label = "Dose (mcg)",
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    QuickChipsRow(
+                        values = DOSE_MCG_PRESETS,
+                        unit = "mcg",
+                        currentInput = viewModel.desiredDoseMcgInput,
+                        onSelect = {
+                            viewModel.desiredDoseMcgInput = it
+                            viewModel.saveActive()
+                        }
                     )
                     OptionDropdown(
                         label = "Syringe Size",
@@ -459,10 +658,10 @@ fun PeptideReconstitutionScreen(
 
                 if (result is CalcResult.Ok) {
                     val output = result.value
-                    SectionCard("DETAILS") {
+                    SectionCard("Details") {
                         Text(
                             vialLastsLabel(output.weeksOfSupply),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -482,12 +681,12 @@ fun PeptideReconstitutionScreen(
                                 output.concMcgPerMl,
                                 formatDoseCount(output.dosesInVial)
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         AddToVialsButton(onClick = {
                             onAddVial(
-                                viewModel.peptideName,
+                                safeName,
                                 viewModel.bacWaterMlInput,
                                 output.drawMl,
                                 viewModel.selectedFrequency
@@ -506,11 +705,16 @@ fun PeptideReconstitutionScreen(
                 listOf(SyringeSegment(it.drawMl, MaterialTheme.colorScheme.primary))
             }.orEmpty(),
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
+            warnings = output?.let { peptideWarnings(it, syringe) },
+            onSelectSyringe = { next ->
+                viewModel.selectedSyringe = next
+                viewModel.saveActive()
+            },
             onLogDose = {
                 output?.let {
                     onLogDose(
                         LogDoseRequest(
-                            viewModel.peptideName,
+                            safeName,
                             viewModel.desiredDoseMcgInput,
                             "mcg",
                             it.drawMl
@@ -532,11 +736,22 @@ fun MultiPeptideBlendScreen(
     onLogDose: LogDoseAction,
     onAddVial: AddVialAction
 ) {
+    val gear = LocalGearColors.current
     val messages = LocalMessages.current
     val blendPeptides = viewModel.blendPeptides
     val syringe = viewModel.selectedSyringe
     val result = viewModel.result
-    val vialName = blendPeptides.joinToString(" + ") { it.name }
+    val peptideNames = blendPeptides.mapIndexed { i, p -> p.name.trim().ifEmpty { "Peptide ${i + 1}" } }
+    val vialName = peptideNames.joinToString(" + ")
+
+    val primaryMg = positiveOrNull(blendPeptides.getOrNull(viewModel.primaryIndex)?.mgInput.orEmpty())
+    val bacMl = positiveOrNull(viewModel.bacWaterMlInput)
+    val targetDoseMcg = positiveOrNull(viewModel.targetDoseInput)
+    val cleanBac = if (primaryMg != null && targetDoseMcg != null) {
+        suggestCleanBacWater(primaryMg, targetDoseMcg, syringe)
+    } else null
+    val cleanBacSuggestion = cleanBac?.takeIf { bacMl == null || abs(it.bacMl - bacMl) > EPSILON }
+    val addInteraction = remember { MutableInteractionSource() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
@@ -554,6 +769,7 @@ fun MultiPeptideBlendScreen(
                         )
                     },
                     currentLasts = (result as? CalcResult.Ok)?.value?.let { vialLastsLabel(it.weeksOfSupply) },
+                    activePreset = viewModel.activePreset,
                     unreadable = viewModel.unreadablePresets,
                     nameInput = viewModel.presetNameInput,
                     onNameChange = { viewModel.presetNameInput = it },
@@ -563,21 +779,13 @@ fun MultiPeptideBlendScreen(
                 )
 
                 blendPeptides.forEachIndexed { idx, p ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
-                    ) {
+                    val safeLabel = p.name.trim().ifEmpty { "Peptide ${idx + 1}" }
+                    CompoundCard(accentColor = gear.compoundAt(idx)) {
                         Row(
-                            modifier = Modifier
-                                .padding(10.dp)
-                                .fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ColourDot(p.color)
                             OutlinedTextField(
                                 value = p.name,
                                 onValueChange = {
@@ -586,6 +794,7 @@ fun MultiPeptideBlendScreen(
                                 },
                                 label = { Text("Name") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1.5f)
                             )
                             DecimalField(
@@ -600,13 +809,14 @@ fun MultiPeptideBlendScreen(
                             if (blendPeptides.size > 1) {
                                 IconButton(onClick = {
                                     if (viewModel.removePeptide(idx)) {
-                                        val basis = blendPeptides.firstOrNull()?.name.orEmpty()
+                                        val basis = blendPeptides.firstOrNull()?.name?.trim()
+                                            ?.ifEmpty { "Peptide 1" } ?: "Peptide 1"
                                         messages.show("Dose is now based on $basis")
                                     }
                                 }) {
                                     Icon(
                                         Icons.Default.Close,
-                                        contentDescription = "Remove ${p.name}",
+                                        contentDescription = "Remove $safeLabel",
                                         tint = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -617,11 +827,16 @@ fun MultiPeptideBlendScreen(
 
                 OutlinedButton(
                     onClick = { viewModel.addPeptide() },
-                    modifier = Modifier.fillMaxWidth()
+                    interactionSource = addInteraction,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tactilePress(addInteraction)
                 ) {
                     Icon(
                         Icons.Default.Add,
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
                     Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
@@ -637,6 +852,27 @@ fun MultiPeptideBlendScreen(
                     label = "BAC Water (mL)",
                     modifier = Modifier.fillMaxWidth()
                 )
+                QuickChipsRow(
+                    values = BAC_ML_PRESETS,
+                    unit = "mL",
+                    currentInput = viewModel.bacWaterMlInput,
+                    onSelect = {
+                        viewModel.bacWaterMlInput = it
+                        viewModel.saveActive()
+                    },
+                    trailingChip = cleanBacSuggestion?.let { suggestion ->
+                        {
+                            CleanBacChip(
+                                suggestion = suggestion,
+                                syringe = syringe,
+                                onApply = {
+                                    viewModel.bacWaterMlInput = trimNumber(suggestion.bacMl)
+                                    viewModel.saveActive()
+                                }
+                            )
+                        }
+                    }
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -646,7 +882,7 @@ fun MultiPeptideBlendScreen(
                         label = "Dose based on",
                         selected = viewModel.primaryIndex,
                         options = blendPeptides.indices.toList(),
-                        optionLabel = { blendPeptides.getOrNull(it)?.name ?: "Select" },
+                        optionLabel = { peptideNames.getOrNull(it) ?: "Select" },
                         onSelect = {
                             viewModel.primaryIndex = it
                             viewModel.saveActive()
@@ -663,6 +899,15 @@ fun MultiPeptideBlendScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                QuickChipsRow(
+                    values = DOSE_MCG_PRESETS,
+                    unit = "mcg",
+                    currentInput = viewModel.targetDoseInput,
+                    onSelect = {
+                        viewModel.targetDoseInput = it
+                        viewModel.saveActive()
+                    }
+                )
 
                 OptionDropdown(
                     label = "Syringe Size",
@@ -689,8 +934,8 @@ fun MultiPeptideBlendScreen(
                 )
 
                 if (result is CalcResult.Ok) {
-                    SectionCard("BLEND DETAILS") {
-                        BlendDetails(result.value, blendPeptides)
+                    SectionCard("Blend details") {
+                        BlendDetails(result.value)
                         AddToVialsButton(onClick = {
                             onAddVial(
                                 vialName,
@@ -712,9 +957,14 @@ fun MultiPeptideBlendScreen(
                 listOf(SyringeSegment(it.drawMl, MaterialTheme.colorScheme.primary))
             }.orEmpty(),
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
+            warnings = output?.let { blendWarnings(it, syringe) },
+            onSelectSyringe = { next ->
+                viewModel.selectedSyringe = next
+                viewModel.saveActive()
+            },
             onLogDose = {
                 output?.let {
-                    val basis = blendPeptides.getOrNull(viewModel.primaryIndex)?.name.orEmpty()
+                    val basis = peptideNames.getOrNull(viewModel.primaryIndex) ?: "Peptide 1"
                     onLogDose(
                         LogDoseRequest(
                             compound = "$vialName (by $basis)",
@@ -731,19 +981,20 @@ fun MultiPeptideBlendScreen(
 }
 
 @Composable
-private fun BlendDetails(output: BlendResult, peptides: List<BlendPeptideState>) {
+private fun BlendDetails(output: BlendResult) {
+    val gear = LocalGearColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text("Doses in vial:")
+        Text("Doses in vial:", style = MaterialTheme.typography.bodyMedium)
         Text(formatDoseCount(output.dosesInVial), fontWeight = FontWeight.Bold)
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text("Vial lasts:")
+        Text("Vial lasts:", style = MaterialTheme.typography.bodyMedium)
         Text(
             String.format(Locale.US, "%.1f weeks", output.weeksOfSupply),
             color = MaterialTheme.colorScheme.primary,
@@ -751,20 +1002,21 @@ private fun BlendDetails(output: BlendResult, peptides: List<BlendPeptideState>)
         )
     }
 
-    HorizontalDivider()
+    HorizontalDivider(color = gear.hairline)
 
     output.lines.forEachIndexed { idx, line ->
+        val safeName = line.name.trim().ifEmpty { "Peptide ${idx + 1}" }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ColourDot(peptides.getOrNull(idx)?.color ?: MaterialTheme.colorScheme.primary)
+            ColourDot(gear.compoundAt(idx), sizeDp = 10)
             Column(modifier = Modifier.weight(1f)) {
-                Text(line.name, fontWeight = FontWeight.SemiBold)
+                Text(safeName, fontWeight = FontWeight.SemiBold)
                 Text(
                     String.format(Locale.US, "%.0f mcg/mL", line.concMcgPerMl),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -776,7 +1028,7 @@ private fun BlendDetails(output: BlendResult, peptides: List<BlendPeptideState>)
                 )
                 Text(
                     String.format(Locale.US, "%.1f mcg at mark", line.markDeliveredMcg),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

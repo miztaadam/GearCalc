@@ -85,7 +85,7 @@ data class CompoundDataDto(val name: String, val conc: String, val dose: String,
 data class StackSettings(val syringeLabel: String, val frequencyLabel: String, val lengthWeeks: String)
 
 private val PALETTE = listOf(
-    Color(0xFF00E5FF), Color(0xFFA855F7), Color(0xFF34D399),
+    Color(0xFF00E5FF), Color(0xFFB47AFF), Color(0xFF34D399),
     Color(0xFFFBBF24), Color(0xFFF472B6)
 )
 
@@ -106,6 +106,8 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
     var cycleWeeksInput by mutableStateOf("12")
 
     var presetNameInput by mutableStateOf("")
+    var activePreset by mutableStateOf<String?>(null)
+        private set
     var savedPresets by mutableStateOf<List<SavedCycleDto>>(emptyList())
     var unreadablePresets by mutableIntStateOf(0)
 
@@ -140,10 +142,12 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveActive() {
+        activePreset = null
         StorageHelper.saveActiveStack(app, compounds)
     }
 
     fun saveSettings() {
+        activePreset = null
         StorageHelper.saveStackSettings(
             app,
             StackSettings(selectedSyringe.label, selectedFrequency.label, cycleWeeksInput)
@@ -167,8 +171,26 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCompound(index: Int) {
         if (compounds.size > 1) {
             compounds.removeAt(index)
+            recolorCompounds()
             saveActive()
         }
+    }
+
+    fun moveCompound(index: Int, delta: Int) {
+        val target = index + delta
+        if (index !in compounds.indices || target !in compounds.indices) return
+        val moved = compounds.removeAt(index)
+        compounds.add(target, moved)
+        recolorCompounds()
+        saveActive()
+    }
+
+    private fun recolorCompounds() {
+        val rebuilt = compounds.mapIndexed { idx, c ->
+            CompoundState(c.name, c.concInput, c.weeklyDoseInput, c.vialMlInput, palette[idx % palette.size])
+        }
+        compounds.clear()
+        compounds.addAll(rebuilt)
     }
 
     fun savePreset(): Boolean {
@@ -183,7 +205,10 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
             cycleWeeksInput
         )
         refreshPresets()
-        if (saved) presetNameInput = ""
+        if (saved) {
+            presetNameInput = ""
+            activePreset = name
+        }
         return saved
     }
 
@@ -201,17 +226,22 @@ class StackViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
-        saveActive()
+        StorageHelper.saveActiveStack(app, compounds)
 
         syringeOptions.find { it.label == preset.syringeLabel }?.let { selectedSyringe = it }
         frequencies.find { it.label == preset.frequencyLabel }?.let { selectedFrequency = it }
         if (preset.lengthWeeks.isNotBlank()) cycleWeeksInput = preset.lengthWeeks
-        saveSettings()
+        StorageHelper.saveStackSettings(
+            app,
+            StackSettings(selectedSyringe.label, selectedFrequency.label, cycleWeeksInput)
+        )
+        activePreset = preset.cycleName
     }
 
     /** Returns an undo action, or null if there was nothing to delete. */
     fun deletePreset(cycleName: String): (() -> Unit)? {
         val removed = StorageHelper.deleteCyclePreset(app, cycleName) ?: return null
+        if (activePreset.equals(cycleName, ignoreCase = true)) activePreset = null
         refreshPresets()
         var undone = false
         return {
@@ -239,6 +269,8 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
     var selectedFrequency by mutableStateOf(DEFAULT_FREQUENCY)
 
     var presetNameInput by mutableStateOf("")
+    var activePreset by mutableStateOf<String?>(null)
+        private set
     var savedPresets by mutableStateOf<List<SavedPeptideDto>>(emptyList())
     var unreadablePresets by mutableIntStateOf(0)
 
@@ -296,6 +328,7 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
     )
 
     fun saveActive() {
+        activePreset = null
         StorageHelper.saveActivePeptide(app, snapshot(""))
     }
 
@@ -304,20 +337,25 @@ class PeptideViewModel(application: Application) : AndroidViewModel(application)
         if (name.isBlank()) return false
         val saved = StorageHelper.savePeptidePreset(app, snapshot(name))
         refreshPresets()
-        if (saved) presetNameInput = ""
+        if (saved) {
+            presetNameInput = ""
+            activePreset = name
+        }
         return saved
     }
 
     fun loadPreset(presetName: String) {
         savedPresets.firstOrNull { it.presetName == presetName }?.let {
             apply(it)
-            saveActive()
+            StorageHelper.saveActivePeptide(app, snapshot(""))
+            activePreset = it.presetName
         }
     }
 
     /** Returns an undo action, or null if there was nothing to delete. */
     fun deletePreset(presetName: String): (() -> Unit)? {
         val removed = StorageHelper.deletePeptidePreset(app, presetName) ?: return null
+        if (activePreset.equals(presetName, ignoreCase = true)) activePreset = null
         refreshPresets()
         var undone = false
         return {
@@ -345,6 +383,8 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
     var selectedSyringe by mutableStateOf(DEFAULT_SYRINGE)
 
     var presetNameInput by mutableStateOf("")
+    var activePreset by mutableStateOf<String?>(null)
+        private set
     var savedPresets by mutableStateOf<List<SavedBlendDto>>(emptyList())
     var unreadablePresets by mutableIntStateOf(0)
 
@@ -411,6 +451,7 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     fun saveActive() {
+        activePreset = null
         StorageHelper.saveActiveBlend(app, snapshot(""))
     }
 
@@ -436,20 +477,25 @@ class BlendViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isBlank()) return false
         val saved = StorageHelper.saveBlendPreset(app, snapshot(name))
         refreshPresets()
-        if (saved) presetNameInput = ""
+        if (saved) {
+            presetNameInput = ""
+            activePreset = name
+        }
         return saved
     }
 
     fun loadPreset(presetName: String) {
         savedPresets.firstOrNull { it.presetName == presetName }?.let {
             apply(it)
-            saveActive()
+            StorageHelper.saveActiveBlend(app, snapshot(""))
+            activePreset = it.presetName
         }
     }
 
     /** Returns an undo action, or null if there was nothing to delete. */
     fun deletePreset(presetName: String): (() -> Unit)? {
         val removed = StorageHelper.deleteBlendPreset(app, presetName) ?: return null
+        if (activePreset.equals(presetName, ignoreCase = true)) activePreset = null
         refreshPresets()
         var undone = false
         return {
@@ -569,7 +615,7 @@ class MainActivity : FragmentActivity() {
     private fun promptForAuthentication() {
         biometricPrompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Dosage & Cycle Manager")
+                .setTitle("Unlock GearCalc")
                 .setAllowedAuthenticators(AppLock.ALLOWED_AUTHENTICATORS)
                 .build()
         )
