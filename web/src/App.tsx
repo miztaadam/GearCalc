@@ -515,7 +515,7 @@ export function Root() {
   const [dark, setDark] = useState(() => store.loadDarkMode() ?? true)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0D161E' : '#EDF1F4')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0B0B0B' : '#EBE9E4')
   }, [dark])
   return (
     <MessagesProvider>
