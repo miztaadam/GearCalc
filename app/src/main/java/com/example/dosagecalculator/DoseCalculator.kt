@@ -308,37 +308,6 @@ fun stackWarnings(result: StackResult, syringe: SyringeOption): List<String> {
     return warnings
 }
 
-/**
- * Recommends a better syringe when the current one is over capacity, below its smallest mark,
- * or more than 5% off the nearest printed mark. Returns null if the current syringe is already
- * suitable or no available syringe improves on it.
- */
-fun recommendSyringe(volumeMl: Double, current: SyringeOption): SyringeOption? {
-    if (!volumeMl.isFinite() || volumeMl <= 0.0) return null
-    val curReading = readSyringe(volumeMl, current)
-    val curErr = curReading.offMarkFraction
-    val needsSwitch = curReading.overCapacity || curReading.belowSmallestMark || curErr > OFF_MARK_WARNING_FRACTION
-    if (!needsSwitch) return null
-
-    val candidates = SYRINGE_OPTIONS.filter { s ->
-        val r = readSyringe(volumeMl, s)
-        !r.overCapacity && !r.belowSmallestMark
-    }
-    if (candidates.isEmpty()) return null
-
-    val best = candidates.sortedWith(
-        Comparator { a, b ->
-            val errA = readSyringe(volumeMl, a).offMarkFraction
-            val errB = readSyringe(volumeMl, b).offMarkFraction
-            if (abs(errA - errB) > 0.005) errA.compareTo(errB) else a.capacityMl.compareTo(b.capacityMl)
-        }
-    ).first()
-    if (best.label == current.label) return null
-    if (curReading.overCapacity || curReading.belowSmallestMark) return best
-    val bestErr = readSyringe(volumeMl, best).offMarkFraction
-    return best.takeIf { bestErr + EPSILON < curErr }
-}
-
 private val CLEAN_BAC_CANDIDATES = listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
 
 data class CleanBacSuggestion(val bacMl: Double, val drawMl: Double)

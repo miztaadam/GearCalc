@@ -477,15 +477,11 @@ fun ResultBar(
     segments: List<SyringeSegment>,
     problems: List<String>,
     onLogDose: () -> Unit,
-    warnings: List<String>? = null,
-    onSelectSyringe: ((SyringeOption) -> Unit)? = null
+    warnings: List<String>? = null
 ) {
     val gear = LocalGearColors.current
     val logInteraction = remember { MutableInteractionSource() }
     val activeWarnings = if (reading == null) emptyList() else (warnings ?: readingWarnings(reading, syringe))
-    val recommended = if (reading != null && onSelectSyringe != null) {
-        recommendSyringe(reading.exactMl, syringe)
-    } else null
 
     Surface(
         color = gear.surfaceElevated,
@@ -608,81 +604,41 @@ fun ResultBar(
                     }
                 }
                 // The bar is pinned over the form, so keep it short: critical warnings keep their full
-                // card, while advisory ones and the syringe suggestion share one slim row.
+                // card, while advisory ones share one slim line.
                 val (critical, advisory) = activeWarnings.partition {
                     classifyWarning(it) == WarningSeverity.CRITICAL
                 }
                 critical.forEach { WarningText(it, WarningSeverity.CRITICAL) }
-                val suggestion = if (recommended != null && onSelectSyringe != null) recommended else null
-                if (advisory.isNotEmpty() || suggestion != null) {
-                    ResultNotesRow(
-                        advisory = advisory,
-                        suggestion = suggestion,
-                        onSelectSyringe = { onSelectSyringe?.invoke(it) }
-                    )
-                }
+                if (advisory.isNotEmpty()) AdvisoryNote(advisory)
             }
         }
     }
 }
 
-/** One slim row under the reading: advisory warnings inline, plus a compact syringe-switch chip. */
+/** Advisory warnings as one slim line under the reading, instead of a full card. */
 @Composable
-private fun ResultNotesRow(
-    advisory: List<String>,
-    suggestion: SyringeOption?,
-    onSelectSyringe: (SyringeOption) -> Unit
-) {
+private fun AdvisoryNote(advisory: List<String>) {
     val ink = LocalGearColors.current.warn
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (advisory.isNotEmpty()) {
-            Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = null,
-                tint = ink,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                advisory.joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-        if (suggestion != null) {
-            val switchInteraction = remember { MutableInteractionSource() }
-            val switchLabel = "Switch to ${suggestion.label}"
-            OutlinedButton(
-                onClick = { onSelectSyringe(suggestion) },
-                interactionSource = switchInteraction,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 36.dp)
-                    .widthIn(max = 200.dp)
-                    .tactilePress(switchInteraction)
-                    .semantics { contentDescription = switchLabel }
-            ) {
-                Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    suggestion.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Icon(
+            imageVector = Icons.Outlined.Info,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            advisory.joinToString("  ·  "),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

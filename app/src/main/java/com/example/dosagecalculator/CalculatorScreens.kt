@@ -377,7 +377,6 @@ fun MultiCompoundStackScreen(viewModel: StackViewModel, onLogDose: LogDoseAction
             },
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             warnings = output?.let { stackWarnings(it, syringe) },
-            onSelectSyringe = viewModel::selectSyringe,
             onLogDose = { output?.let { onLogDose(stackLogRequest(it)) } }
         )
     }
@@ -699,7 +698,6 @@ fun PeptideReconstitutionScreen(viewModel: PeptideViewModel, onLogDose: LogDoseA
             segments = output?.let { listOf(SyringeSegment(it.drawMl, MaterialTheme.colorScheme.primary)) }.orEmpty(),
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             warnings = output?.let { peptideWarnings(it, syringe) },
-            onSelectSyringe = viewModel::selectSyringe,
             onLogDose = { output?.let { onLogDose(viewModel.inputs.logRequest(it)) } }
         )
     }
@@ -918,7 +916,6 @@ fun MultiPeptideBlendScreen(viewModel: BlendViewModel, onLogDose: LogDoseAction,
             segments = output?.let { listOf(SyringeSegment(it.drawMl, MaterialTheme.colorScheme.primary)) }.orEmpty(),
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
             warnings = output?.let { blendWarnings(it, syringe) },
-            onSelectSyringe = viewModel::selectSyringe,
             onLogDose = {
                 output?.let {
                     onLogDose(

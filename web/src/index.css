@@ -2141,13 +2141,6 @@ progress::-moz-progress-bar {
   font-size: 12.5px;
 }
 
-.syringe-fit-btn {
-  min-height: 38px;
-  border-color: color-mix(in srgb, var(--primary) 50%, var(--outline));
-  color: var(--primary);
-  font-size: 13px;
-}
-
 .quick-draw-btn {
   min-height: 38px;
   font-size: 13px;

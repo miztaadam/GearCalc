@@ -20,7 +20,6 @@ import {
   primaryIndexAfterRemoval,
   readSyringe,
   readingWarnings,
-  recommendSyringe,
   sanitizeDecimalInput,
   stackLogRequest,
   stackWarnings,
@@ -350,14 +349,6 @@ describe('dosing safety & helpers', () => {
     const res = calculateStack(one, insulin100, onceWeekly, '0.1')
     expect(res.ok).toBe(false)
     expect(problems(res)[0]).toContain('Length:')
-  })
-
-  it('recommends a better syringe when over capacity, too small, or off-mark', () => {
-    expect(recommendSyringe(1.6, insulin100)?.label).toBe('3.0 mL Luer')
-    expect(recommendSyringe(0.008, insulin100)?.label).toBe('0.3 mL Insulin (30u)')
-    expect(recommendSyringe(0.03, insulin100)?.label).toBe('0.3 mL Insulin (30u)')
-    expect(recommendSyringe(0.6, insulin100)).toBeNull()
-    expect(recommendSyringe(4.5, luer3)).toBeNull()
   })
 
   it('suggests clean-mark BAC water volumes for peptides', () => {

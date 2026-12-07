@@ -206,37 +206,6 @@ export function stackWarnings(result: StackResult, syringe: SyringeOption): stri
   return warnings
 }
 
-/**
- * Recommends a better syringe when the current one is over capacity, below its smallest mark,
- * or more than 5% off the nearest printed mark. Returns null if the current syringe is already suitable
- * or no available syringe improves on it.
- */
-export function recommendSyringe(volumeMl: number, current: SyringeOption): SyringeOption | null {
-  if (!Number.isFinite(volumeMl) || volumeMl <= 0) return null
-  const curReading = readSyringe(volumeMl, current)
-  const curErr = offMarkFraction(curReading)
-  const needsSwitch = curReading.overCapacity || curReading.belowSmallestMark || curErr > OFF_MARK_WARNING_FRACTION
-  if (!needsSwitch) return null
-
-  const candidates = SYRINGE_OPTIONS.filter((s) => {
-    const r = readSyringe(volumeMl, s)
-    return !r.overCapacity && !r.belowSmallestMark
-  })
-  if (candidates.length === 0) return null
-
-  candidates.sort((a, b) => {
-    const errA = offMarkFraction(readSyringe(volumeMl, a))
-    const errB = offMarkFraction(readSyringe(volumeMl, b))
-    if (Math.abs(errA - errB) > 0.005) return errA - errB
-    return a.capacityMl - b.capacityMl
-  })
-  const best = candidates[0]
-  if (best.label === current.label) return null
-  if (curReading.overCapacity || curReading.belowSmallestMark) return best
-  const bestErr = offMarkFraction(readSyringe(volumeMl, best))
-  return bestErr + EPSILON < curErr ? best : null
-}
-
 const CLEAN_BAC_CANDIDATES = [1, 1.5, 2, 2.5, 3, 4, 5]
 
 /**

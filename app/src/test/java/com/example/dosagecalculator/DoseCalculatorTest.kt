@@ -407,20 +407,6 @@ class DoseCalculatorTest {
     // Smart dosing helpers
 
     @Test
-    fun recommendSyringeSuggestsLargerWhenOverCapacity() {
-        val recommended = recommendSyringe(0.6, insulin30)
-        assertEquals(insulin100, recommended)
-    }
-
-    @Test
-    fun recommendSyringeSuggestsFinerWhenOffMark() {
-        // 0.03 mL on 1.0 mL insulin (0.02 mL marks) is 33% off mark; 0.3 mL insulin has 0.01 mL marks.
-        val recommended = recommendSyringe(0.03, insulin100)
-        assertEquals(insulin30, recommended)
-        assertNull(recommendSyringe(0.20, insulin100))
-    }
-
-    @Test
     fun suggestCleanBacWaterLandsOnPrintedMark() {
         val suggestion = suggestCleanBacWater(5.0, 250.0, insulin100)
         assertTrue(suggestion != null)
