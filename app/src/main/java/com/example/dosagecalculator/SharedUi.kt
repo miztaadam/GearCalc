@@ -607,23 +607,80 @@ fun ResultBar(
                         Text(stringResource(R.string.log_dose), fontWeight = FontWeight.SemiBold)
                     }
                 }
-                activeWarnings.forEach { WarningText(it) }
-                if (recommended != null && onSelectSyringe != null) {
-                    val switchInteraction = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = { onSelectSyringe(recommended) },
-                        interactionSource = switchInteraction,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(switchInteraction)
-                    ) {
-                        Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Switch to ${recommended.label}")
-                    }
+                // The bar is pinned over the form, so keep it short: critical warnings keep their full
+                // card, while advisory ones and the syringe suggestion share one slim row.
+                val (critical, advisory) = activeWarnings.partition {
+                    classifyWarning(it) == WarningSeverity.CRITICAL
                 }
+                critical.forEach { WarningText(it, WarningSeverity.CRITICAL) }
+                val suggestion = if (recommended != null && onSelectSyringe != null) recommended else null
+                if (advisory.isNotEmpty() || suggestion != null) {
+                    ResultNotesRow(
+                        advisory = advisory,
+                        suggestion = suggestion,
+                        onSelectSyringe = { onSelectSyringe?.invoke(it) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One slim row under the reading: advisory warnings inline, plus a compact syringe-switch chip. */
+@Composable
+private fun ResultNotesRow(
+    advisory: List<String>,
+    suggestion: SyringeOption?,
+    onSelectSyringe: (SyringeOption) -> Unit
+) {
+    val ink = LocalGearColors.current.warn
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (advisory.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                advisory.joinToString("  ·  "),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (suggestion != null) {
+            val switchInteraction = remember { MutableInteractionSource() }
+            val switchLabel = "Switch to ${suggestion.label}"
+            OutlinedButton(
+                onClick = { onSelectSyringe(suggestion) },
+                interactionSource = switchInteraction,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 36.dp)
+                    .widthIn(max = 200.dp)
+                    .tactilePress(switchInteraction)
+                    .semantics { contentDescription = switchLabel }
+            ) {
+                Icon(Icons.Outlined.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    suggestion.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
