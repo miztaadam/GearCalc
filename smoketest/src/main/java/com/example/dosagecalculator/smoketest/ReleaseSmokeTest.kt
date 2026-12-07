@@ -52,6 +52,18 @@ class ReleaseSmokeTest {
         find(By.textContains(text), text)
     }
 
+    /** A log row shows the compound and the dose as separate texts. */
+    private fun expectLogEntry(compound: String, dose: String) {
+        expect(compound)
+        expect(dose)
+    }
+
+    /** The result bar shows the reading as separate texts: the units, "u", and the volume in mL. */
+    private fun expectDose(units: String, ml: String) {
+        expect(units)
+        expect("$ml mL")
+    }
+
     @Test
     fun calculatesDosesTracksAKitAndRemembersEverything() {
         // Onboarding, once.
@@ -62,17 +74,17 @@ class ReleaseSmokeTest {
 
         // Oil stack: the default 300 mg/week of 250 mg/mL, twice weekly, is 0.6 mL a pin, which
         // the default 1 mL insulin syringe reads as 60 units.
-        expect("60 u (0.6 mL)")
+        expectDose("60", "0.6")
 
         // Peptide doses, including the IU presets that once drew 200 mL.
         tap("Peptide")
         tap("HGH 10 IU")
-        expect("20 u (0.2 mL)")
+        expectDose("20", "0.2")
         tap("HGH 36 IU")
-        expect("16.7 u (0.167 mL)")
+        expectDose("16.7", "0.167")
         expectContaining("Rounded down 0.7 u")
         tap("BPC-157 5mg")
-        expect("10 u (0.1 mL)")
+        expectDose("10", "0.1")
 
         // Start an HGH kit and tick today, which logs the dose.
         tap("Vials")
@@ -83,12 +95,12 @@ class ReleaseSmokeTest {
         expect("Active Vial Progress: 2 / 10 IU used")
 
         tap("Log")
-        expect("HGH (Somatropin): 2 IU")
+        expectLogEntry("HGH (Somatropin)", "2 IU")
 
         // Everything is saved, and the app reopens where it was left.
         device.executeShellCommand("am force-stop $PACKAGE")
         launch()
-        expect("HGH (Somatropin): 2 IU")
+        expectLogEntry("HGH (Somatropin)", "2 IU")
         tap("Vials")
         expect("Active Vial Progress: 2 / 10 IU used")
     }
