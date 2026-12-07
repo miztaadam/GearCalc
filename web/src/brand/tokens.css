@@ -1,0 +1,19 @@
+/* AppsbyAdam Official Master Brand Tokens (Sheared Industrial Tag System) */
+:root {
+  --aba-bg: #060709;
+  --aba-tile: #050608;
+  --aba-surface: #0C0E12;
+  --aba-border: #23252A;
+  --aba-chalk: #EAEAE6;
+  --aba-steel: #7A7D82;
+  --aba-muted: #52555C;
+  --aba-dot: #1F2228;
+  --aba-font-display: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --aba-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.aba-dot-canvas {
+  background-color: var(--aba-bg);
+  background-image: radial-gradient(var(--aba-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+}

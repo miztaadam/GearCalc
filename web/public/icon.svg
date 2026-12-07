@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- 512x512 Standalone App Icon / Avatar (Sheared Industrial Tag) -->
+  <polygon points="32,32 372,32 480,140 480,480 32,480" fill="#050608" stroke="#7A7D82" stroke-width="18"/>
+  <path d="M126 128L218 198L126 268" stroke="#EAEAE6" stroke-width="36" stroke-linecap="square" stroke-linejoin="miter"/>
+  <rect x="240" y="240" width="90" height="30" fill="#7A7D82"/>
+  <rect x="92" y="368" width="328" height="26" fill="#EAEAE6"/>
+  <rect x="128" y="325" width="32" height="112" fill="#EAEAE6"/>
+  <rect x="352" y="325" width="32" height="112" fill="#EAEAE6"/>
+  <rect x="90" y="368" width="38" height="26" fill="#7A7D82"/>
+  <rect x="384" y="368" width="38" height="26" fill="#7A7D82"/>
+</svg>

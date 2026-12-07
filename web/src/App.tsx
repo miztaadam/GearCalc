@@ -47,13 +47,15 @@ const backupFilename = (ms: number) => {
   return `gearcalc-backup-${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}.json`
 }
 
+/** AppsbyAdam tag mark (same geometry as public/favicon.svg), coloured from the brand tokens. */
 const Logo = () => (
-  <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
-    <g transform="rotate(-45 16 16)">
-      <rect x="6.5" y="12" width="16" height="8" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="8" y="13.5" width="8" height="5" rx="1" fill="var(--primary)" />
-      <path d="M1.5 16h5M22.5 16h6M28.5 12.5v7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </g>
+  <svg className="logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <polygon points="2,2 23,2 30,9 30,30 2,30" fill="var(--aba-tile)" stroke="var(--aba-steel)" strokeWidth="1.6" />
+    <path d="M8 8.5L13.8 13L8 17.5" stroke="var(--aba-chalk)" strokeWidth="2.6" strokeLinecap="square" />
+    <rect x="15.2" y="15.4" width="5.8" height="2.2" fill="var(--aba-steel)" />
+    <rect x="6" y="23.2" width="20" height="2" fill="var(--aba-chalk)" />
+    <rect x="8.2" y="20.4" width="2.4" height="7.6" fill="var(--aba-chalk)" />
+    <rect x="21.4" y="20.4" width="2.4" height="7.6" fill="var(--aba-chalk)" />
   </svg>
 )
 
@@ -273,7 +275,15 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
     <div className="app">
       <header className="top-bar">
         <Logo />
-        <h1>GearCalc</h1>
+        <div className="title-block">
+          <h1>GearCalc</h1>
+          <p className="byline">
+            by{' '}
+            <span className="aba-wordmark">
+              Apps<span>by</span>Adam
+            </span>
+          </p>
+        </div>
 
         <nav className="top-nav" aria-label="Main">
           {DESTINATIONS.map((d) => {
@@ -356,8 +366,7 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
                 }}
               >
                 Paste Backup JSON
-              </button>
-            </div>
+              </button>            </div>
           )}
           <input
             ref={fileInput}

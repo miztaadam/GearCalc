@@ -4,14 +4,20 @@
   "description": "Dose calculator, injection log, vial tracker and cycle calendar. Data stays in your browser.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0B0B0B",
-  "theme_color": "#0B0B0B",
+  "background_color": "#060709",
+  "theme_color": "#060709",
   "icons": [
     {
-      "src": "./favicon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "32x32",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }

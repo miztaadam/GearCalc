@@ -1,13 +1,14 @@
 :root,
 :root[data-theme='dark'] {
-  --background: #0b0b0b;
-  --surface: #141414;
+  /* Base surfaces and ink come from the AppsbyAdam brand tokens (src/brand/tokens.css). */
+  --background: var(--aba-bg);
+  --surface: var(--aba-surface);
   --surface-hi: #1a1a1a;
   --surface-variant: #202020;
-  --outline: #353535;
-  --on-surface: #ece9e2;
+  --outline: var(--aba-border);
+  --on-surface: var(--aba-chalk);
   --on-surface-variant: #9a978f;
-  --primary: #ece9e2;
+  --primary: var(--aba-chalk);
   --primary-hi: #ffffff;
   --on-primary: #111111;
   --primary-container: #2c2b29;
@@ -200,15 +201,23 @@ button {
 }
 
 .logo {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   flex: none;
   margin-right: 6px;
   color: var(--on-surface);
 }
 
-.top-bar h1 {
+.title-block {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.top-bar h1 {
+  line-height: 1;
   font-family: var(--font-readout);
   font-size: 24px;
   font-weight: 600;
@@ -348,6 +357,28 @@ button {
   background: color-mix(in srgb, var(--on-surface) 8%, transparent);
   outline: 2px solid var(--primary);
   outline-offset: -2px;
+}
+
+/* "by AppsbyAdam" maker byline under the app title. */
+.byline {
+  margin: 0;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.1;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+
+.aba-wordmark {
+  font-family: var(--aba-font-display);
+  font-weight: 900;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  color: var(--on-surface);
+}
+
+.aba-wordmark span {
+  color: var(--aba-steel);
 }
 
 .top-nav {

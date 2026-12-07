@@ -5,6 +5,7 @@ import { supportsViewTransitions } from './motion'
 import '@fontsource-variable/instrument-sans/wght.css'
 import '@fontsource/barlow-condensed/latin-500.css'
 import '@fontsource/barlow-condensed/latin-600.css'
+import './brand/tokens.css'
 import './index.css'
 
 if (!supportsViewTransitions()) document.documentElement.classList.add('no-vt')
