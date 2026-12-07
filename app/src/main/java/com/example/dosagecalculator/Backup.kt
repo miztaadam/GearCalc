@@ -13,8 +13,16 @@ import org.json.JSONObject
 private const val BACKUP_FORMAT = 1
 private const val MAX_BACKUP_CHARS = 5_000_000
 
+data class BackupSummary(
+    val exportedAtMillis: Long?,
+    val presets: Int,
+    val logEntries: Int,
+    val vials: Int,
+    val reminders: Int
+)
+
 sealed interface BackupRead {
-    data class Valid(val values: Map<String, String>) : BackupRead
+    data class Valid(val values: Map<String, String>, val exportedAtMillis: Long? = null) : BackupRead
     data class Failed(@StringRes val message: Int) : BackupRead
 }
 
@@ -35,7 +43,7 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
         val root = JSONObject(text)
         val format = root.optInt("format", -1)
         when {
-            format == -1 -> BackupRead.Failed(R.string.backup_not_a_backup)
+            format < 1 -> BackupRead.Failed(R.string.backup_not_a_backup)
             format > BACKUP_FORMAT -> BackupRead.Failed(R.string.backup_newer_version)
             else -> {
                 val data = root.getJSONObject("data")
@@ -44,7 +52,8 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
                 if (values.isEmpty()) {
                     BackupRead.Failed(R.string.backup_empty)
                 } else {
-                    BackupRead.Valid(values)
+                    val exportedAt = root.optLong("exportedAt", -1L).takeIf { it > 0L }
+                    BackupRead.Valid(values, exportedAt)
                 }
             }
         }
@@ -55,6 +64,30 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
 
 private fun requireJson(value: String) {
     if (value.trimStart().startsWith("[")) JSONArray(value) else JSONObject(value)
+}
+
+private fun countArray(json: String?): Int {
+    if (json.isNullOrBlank()) return 0
+    return runCatching { JSONArray(json).length() }.getOrDefault(0)
+}
+
+private fun countObjectKeys(json: String?): Int {
+    if (json.isNullOrBlank()) return 0
+    return runCatching { JSONObject(json).length() }.getOrDefault(0)
+}
+
+/** Counts what a backup holds, for the restore confirmation. Read-only: nothing is written. */
+fun summarizeBackup(values: Map<String, String>, exportedAtMillis: Long? = null): BackupSummary {
+    val presets = countArray(values[StoreKeys.SAVED_CYCLES]) +
+        countArray(values[StoreKeys.SAVED_BLENDS]) +
+        countObjectKeys(values[StoreKeys.SAVED_PEPTIDES])
+    return BackupSummary(
+        exportedAtMillis = exportedAtMillis,
+        presets = presets,
+        logEntries = countArray(values[StoreKeys.LOG]),
+        vials = countArray(values[StoreKeys.VIALS]),
+        reminders = countArray(values[StoreKeys.REMINDERS])
+    )
 }
 
 class BackupManager(

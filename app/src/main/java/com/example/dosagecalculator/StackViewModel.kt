@@ -153,9 +153,13 @@ class StackViewModel(private val repository: CalculatorRepository) : ViewModel()
         val removed = repository.deleteCycle(cycleName) ?: return null
         if (activePreset.equals(cycleName, ignoreCase = true)) activePreset = null
         refreshPresets()
+        var undone = false
         return {
-            repository.restoreCycle(removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                repository.restoreCycle(removed)
+                refreshPresets()
+            }
         }
     }
 }

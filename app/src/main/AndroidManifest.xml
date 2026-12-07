@@ -32,7 +32,7 @@
         <receiver
             android:name=".GearCalcIconWidget"
             android:exported="true"
-            android:label="GearCalc (LineX)">
+            android:label="GearCalc">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

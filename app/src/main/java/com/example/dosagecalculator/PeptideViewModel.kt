@@ -151,9 +151,13 @@ class PeptideViewModel(private val repository: CalculatorRepository) : ViewModel
         val removed = repository.deletePeptide(presetName) ?: return null
         if (activePreset.equals(presetName, ignoreCase = true)) activePreset = null
         refreshPresets()
+        var undone = false
         return {
-            repository.restorePeptide(presetName, removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                repository.restorePeptide(presetName, removed)
+                refreshPresets()
+            }
         }
     }
 }

@@ -55,6 +55,11 @@ class MainActivity : FragmentActivity() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     onAuthenticated()
                 }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelling the prompt while turning the lock on must not leave it half-enabled.
+                    enablingLock = false
+                }
             }
         )
         lockEnabled = settings.appLock
@@ -110,6 +115,8 @@ class MainActivity : FragmentActivity() {
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
+                                AppsByAdamMark(size = 56.dp)
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     stringResource(R.string.app_title),
                                     style = MaterialTheme.typography.titleLarge,

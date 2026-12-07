@@ -285,6 +285,34 @@ fun blendWarnings(result: BlendResult, syringe: SyringeOption): List<String> {
     return warnings
 }
 
+/** Total-volume warnings plus per-compound mark warnings for multi-compound stacks. */
+fun stackWarnings(result: StackResult, syringe: SyringeOption): List<String> {
+    val warnings = readingWarnings(result.total, syringe).toMutableList()
+    if (result.total.overCapacity || result.lines.size <= 1) return warnings
+    result.lines.forEachIndexed { idx, line ->
+        val label = line.name.trim().ifEmpty { "Compound ${idx + 1}" }
+        if (line.markDeliveredMg <= EPSILON) {
+            warnings += "$label: too small to measure on this syringe (0 at nearest mark)."
+        } else if (line.pinMg > 0.0) {
+            val errorFraction = abs(line.markDeliveredMg - line.pinMg) / line.pinMg
+            if (errorFraction > OFF_MARK_WARNING_FRACTION) {
+                warnings += String.format(
+                    Locale.US,
+                    "%s: nearest mark is %.0f%% away from target dose.",
+                    label,
+                    errorFraction * 100.0
+                )
+            }
+        }
+    }
+    return warnings
+}
+
+/**
+ * Recommends a better syringe when the current one is over capacity, below its smallest mark,
+ * or more than 5% off the nearest printed mark. Returns null if the current syringe is already
+ * suitable or no available syringe improves on it.
+ */
 fun recommendSyringe(volumeMl: Double, current: SyringeOption): SyringeOption? {
     if (!volumeMl.isFinite() || volumeMl <= 0.0) return null
     val curReading = readSyringe(volumeMl, current)
@@ -309,6 +337,40 @@ fun recommendSyringe(volumeMl: Double, current: SyringeOption): SyringeOption? {
     if (curReading.overCapacity || curReading.belowSmallestMark) return best
     val bestErr = readSyringe(volumeMl, best).offMarkFraction
     return best.takeIf { bestErr + EPSILON < curErr }
+}
+
+private val CLEAN_BAC_CANDIDATES = listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
+
+data class CleanBacSuggestion(val bacMl: Double, val drawMl: Double)
+
+/**
+ * Suggests a practical BAC water volume (mL) that lands on a clean printed syringe mark
+ * with comfortable visual resolution.
+ */
+fun suggestCleanBacWater(
+    vialMg: Double,
+    doseMcg: Double,
+    syringe: SyringeOption
+): CleanBacSuggestion? {
+    if (!vialMg.isFinite() || vialMg <= 0.0 || !doseMcg.isFinite() || doseMcg <= 0.0) return null
+    val totalMcg = vialMg * 1000.0
+    if (doseMcg > totalMcg + EPSILON) return null
+
+    var best: CleanBacSuggestion? = null
+    var bestScore = Double.POSITIVE_INFINITY
+    val idealMl = if (syringe.isU100) minOf(0.15, syringe.capacityMl * 0.4) else syringe.capacityMl * 0.25
+    for (bacMl in CLEAN_BAC_CANDIDATES) {
+        val drawMl = (doseMcg * bacMl) / totalMcg
+        val r = readSyringe(drawMl, syringe)
+        if (r.overCapacity || r.belowSmallestMark) continue
+        if (r.offMarkFraction > 0.005) continue
+        val score = abs(drawMl - idealMl) + if (drawMl < 0.05) 0.5 else 0.0
+        if (score < bestScore) {
+            bestScore = score
+            best = CleanBacSuggestion(bacMl, drawMl)
+        }
+    }
+    return best
 }
 
 // ────────────────────────────────────────────────
@@ -554,6 +616,7 @@ fun calculateStack(
     if (collector.problems.isNotEmpty()) return CalcResult.Invalid(collector.problems)
 
     val totalPins = floor(cycleWeeks * frequency.pinsPerWeek + EPSILON).toInt()
+    if (totalPins < 1) return CalcResult.Invalid(listOf("Length: Too short for even one injection"))
     val draws = parsed.map { (conc, weeklyMg, _) -> weeklyMg / frequency.pinsPerWeek / conc }
     val totalDrawMl = draws.sum()
     var runningMl = 0.0
@@ -765,7 +828,10 @@ fun nextOccurrence(
     maxOccurrences: Int? = null,
     weekOffsets: List<Int> = emptyList()
 ): Long? {
-    var index = 0
+    // Jump close to the target instead of stepping from the first dose every time.
+    val estimated = floor(((afterMillis - startMillis).toDouble() / 86_400_000.0) * (pinsPerWeek / 7.0)).toInt() - 2
+    var index = maxOf(0, estimated)
+    if (maxOccurrences != null) index = minOf(index, maxOccurrences)
     while (maxOccurrences == null || index < maxOccurrences) {
         val atMillis = occurrenceAt(startMillis, pinsPerWeek, index, timeZone, weekOffsets)
         if (atMillis > afterMillis) return atMillis

@@ -376,6 +376,7 @@ fun MultiCompoundStackScreen(viewModel: StackViewModel, onLogDose: LogDoseAction
                 SyringeSegment(line.drawMl, gear.compoundAt(idx))
             },
             problems = (result as? CalcResult.Invalid)?.problems.orEmpty(),
+            warnings = output?.let { stackWarnings(it, syringe) },
             onSelectSyringe = viewModel::selectSyringe,
             onLogDose = { output?.let { onLogDose(stackLogRequest(it)) } }
         )

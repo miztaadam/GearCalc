@@ -48,7 +48,10 @@ object GearMotion {
     }
 }
 
-/** Pure GPU-layer tactile scale-on-press (0.97) with subtle haptic confirmation. */
+/**
+ * Pure GPU-layer tactile scale-on-press (0.97) with subtle haptic confirmation.
+ * Never alters layout bounds or shifts sibling views.
+ */
 fun Modifier.tactilePress(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.97f,

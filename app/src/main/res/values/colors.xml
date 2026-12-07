@@ -1,4 +1,10 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_background">#FF121214</color>
+    <!-- Shown before Compose draws; matches the dark theme background (AbaBg). -->
+    <color name="window_background">#FF060709</color>
+    <!-- AppsbyAdam brand tokens (same values as web/src/brand/tokens.css). -->
+    <color name="aba_bg">#060709</color>
+    <color name="aba_tile">#050608</color>
+    <color name="aba_chalk">#EAEAE6</color>
+    <color name="aba_steel">#7A7D82</color>
 </resources>

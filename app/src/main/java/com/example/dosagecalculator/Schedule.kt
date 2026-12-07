@@ -235,7 +235,15 @@ fun scheduledDoses(
     val limit = reminder.totalDoses()
     val takenTimes = entries.filter { it.matches(reminder) }.map { it.takenAtMillis }
     val doses = mutableListOf<ScheduledDose>()
-    var index = 0
+    // Skip straight to just before the range rather than walking every past dose.
+    var index = if (rangeStart > reminder.startMillis) {
+        maxOf(
+            0,
+            floor(((rangeStart - reminder.startMillis).toDouble() / 86_400_000.0) * (pinsPerWeek / 7.0)).toInt() - 2
+        )
+    } else {
+        0
+    }
     while (limit == null || index < limit) {
         val atMillis = occurrenceAt(
             reminder.startMillis,

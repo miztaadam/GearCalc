@@ -245,16 +245,16 @@ internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
     doseAmount = obj.getString("doseAmount"),
     doseUnit = obj.getString("doseUnit"),
     site = obj.optString("site", ""),
-    vialId = if (obj.has("vialId")) obj.getString("vialId") else null,
-    volumeMl = if (obj.has("volumeMl")) obj.getDouble("volumeMl") else null,
-    reminderId = if (obj.has("reminderId")) obj.getString("reminderId") else null,
+    vialId = if (!obj.isNull("vialId")) obj.getString("vialId") else null,
+    volumeMl = if (!obj.isNull("volumeMl")) obj.getDouble("volumeMl") else null,
+    reminderId = if (!obj.isNull("reminderId")) obj.getString("reminderId") else null,
     stackDraws = obj.optJSONArray("stackDraws")?.let { array ->
         (0 until array.length()).map { index ->
             val draw = array.getJSONObject(index)
             VialDraw(draw.getString("vialId"), draw.getDouble("volumeMl"))
         }
     }.orEmpty(),
-    kitId = if (obj.has("kitId")) obj.getString("kitId") else null
+    kitId = if (!obj.isNull("kitId")) obj.getString("kitId") else null
 )
 
 internal fun VialRecord.toJson(): JSONObject = JSONObject()
@@ -275,9 +275,9 @@ internal fun vialFromJson(obj: JSONObject) = VialRecord(
     totalMl = obj.getDouble("totalMl"),
     remainingMl = obj.getDouble("remainingMl"),
     mixedAtMillis = obj.getLong("mixedAt"),
-    discardAtMillis = if (obj.has("discardAt")) obj.getLong("discardAt") else null,
-    plannedDrawMl = if (obj.has("plannedDrawMl")) obj.getDouble("plannedDrawMl") else null,
-    plannedFrequencyLabel = if (obj.has("plannedFrequencyLabel")) obj.getString("plannedFrequencyLabel") else null
+    discardAtMillis = if (!obj.isNull("discardAt")) obj.getLong("discardAt") else null,
+    plannedDrawMl = if (!obj.isNull("plannedDrawMl")) obj.getDouble("plannedDrawMl") else null,
+    plannedFrequencyLabel = if (!obj.isNull("plannedFrequencyLabel")) obj.getString("plannedFrequencyLabel") else null
 )
 
 internal fun ReminderRecord.toJson(): JSONObject = JSONObject()
@@ -305,12 +305,12 @@ internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
     enabled = obj.optBoolean("enabled", true),
     doseAmount = obj.optString("doseAmount", ""),
     doseUnit = obj.optString("doseUnit", DOSE_UNITS[0]),
-    cycleWeeks = if (obj.has("cycleWeeks")) obj.getDouble("cycleWeeks") else null,
-    presetName = if (obj.has("presetName")) obj.getString("presetName") else null,
+    cycleWeeks = if (!obj.isNull("cycleWeeks")) obj.getDouble("cycleWeeks") else null,
+    presetName = if (!obj.isNull("presetName")) obj.getString("presetName") else null,
     weekOffsets = obj.optJSONArray("weekOffsets")?.let { array ->
         (0 until array.length()).map(array::getInt)
     }.orEmpty(),
-    presetKind = PresetKind.fromKey(if (obj.has("presetKind")) obj.getString("presetKind") else null)
+    presetKind = PresetKind.fromKey(if (!obj.isNull("presetKind")) obj.getString("presetKind") else null)
 )
 
 internal fun HghKit.toJson(): JSONObject = JSONObject()
@@ -332,6 +332,6 @@ internal fun kitFromJson(obj: JSONObject) = HghKit(
     dailyDoseIu = obj.optDouble("dailyDoseIu", 2.0),
     cadence = HghCadence.fromKey(obj.optString("cadence")),
     startedAtMillis = obj.getLong("startedAt"),
-    finishedAtMillis = if (obj.has("finishedAt")) obj.getLong("finishedAt") else null,
+    finishedAtMillis = if (!obj.isNull("finishedAt")) obj.getLong("finishedAt") else null,
     compound = obj.optString("compound", HGH_COMPOUND)
 )

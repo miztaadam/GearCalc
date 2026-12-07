@@ -146,9 +146,13 @@ class BlendViewModel(private val repository: CalculatorRepository) : ViewModel()
         val removed = repository.deleteBlend(presetName) ?: return null
         if (activePreset.equals(presetName, ignoreCase = true)) activePreset = null
         refreshPresets()
+        var undone = false
         return {
-            repository.restoreBlend(removed)
-            refreshPresets()
+            if (!undone) {
+                undone = true
+                repository.restoreBlend(removed)
+                refreshPresets()
+            }
         }
     }
 }

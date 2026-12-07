@@ -12,6 +12,7 @@ build/
 /captures
 .externalNativeBuild
 .cxx
+.kotlin/
 local.properties
 # Release signing: machine-local paths and secrets, never committed.
 /keystore.properties

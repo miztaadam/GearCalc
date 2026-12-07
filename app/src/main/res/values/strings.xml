@@ -1,17 +1,19 @@
 <resources>
-    <string name="app_name">dosagecalculator</string>
-    <string name="widget_gearcalc_linex_desc">Frameless LineX White GearCalc vial shortcut (1x1)</string>
+    <string name="app_name">GearCalc</string>
+    <string name="widget_gearcalc_linex_desc">GearCalc shortcut (1x1)</string>
 
     <!-- App shell -->
     <string name="app_title">GearCalc</string>
     <string name="app_tagline">Precision dosing, tracked.</string>
+    <string name="byline_description">by AppsbyAdam</string>
     <string name="nav_calculate">Calculate</string>
     <string name="nav_log">Log</string>
     <string name="nav_vials">Vials</string>
     <string name="mode_oil_stack">Oil Stack</string>
     <string name="mode_peptide">Peptide</string>
     <string name="mode_blend">Blend</string>
-    <string name="toggle_theme">Toggle Theme</string>
+    <string name="switch_to_light_theme">Switch to light theme</string>
+    <string name="switch_to_dark_theme">Switch to dark theme</string>
     <string name="more_options">More Options</string>
     <string name="menu_app_lock">App Lock</string>
     <string name="menu_export_backup">Export Backup</string>
@@ -47,6 +49,23 @@
     <string name="backup_restore_failed">Couldn\'t restore that backup.</string>
     <string name="restore_title">Replace all data?</string>
     <string name="restore_body">This replaces your presets, log, vials, HGH kits and reminders with the backup.</string>
+    <string name="restore_exported_on">Exported %1$s</string>
+    <plurals name="restore_presets">
+        <item quantity="one">%d preset</item>
+        <item quantity="other">%d presets</item>
+    </plurals>
+    <plurals name="restore_log_entries">
+        <item quantity="one">%d log entry</item>
+        <item quantity="other">%d log entries</item>
+    </plurals>
+    <plurals name="restore_vials">
+        <item quantity="one">%d vial</item>
+        <item quantity="other">%d vials</item>
+    </plurals>
+    <plurals name="restore_reminders">
+        <item quantity="one">%d reminder</item>
+        <item quantity="other">%d reminders</item>
+    </plurals>
     <string name="backup_too_large">That file is too large to be a backup.</string>
     <string name="backup_not_a_backup">That file isn\'t a Dosage Calculator backup.</string>
     <string name="backup_newer_version">That backup came from a newer version of the app.</string>

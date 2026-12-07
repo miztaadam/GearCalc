@@ -336,6 +336,28 @@ class DoseCalculatorTest {
         assertEquals(listOf("A vial: Required"), (result as CalcResult.Invalid).problems)
     }
 
+    @Test
+    fun stackWarnsWhenCompoundIsTooSmallToMeasure() {
+        val tinySecond = listOf(
+            CompoundInput("Test", "250", "200", "10"),
+            CompoundInput("Tiny", "250", "2", "10")
+        )
+        val result = calculateStack(tinySecond, luer3, twiceWeekly, "12").ok()
+        val warnings = stackWarnings(result, luer3)
+        assertTrue(warnings.any { it.contains("Tiny") && it.contains("too small") })
+    }
+
+    @Test
+    fun stackWarnsWhenCompoundIsOffMark() {
+        val offMarkSecond = listOf(
+            CompoundInput("Test", "250", "200", "10"),
+            CompoundInput("Deca", "200", "60", "10")
+        )
+        val result = calculateStack(offMarkSecond, luer3, twiceWeekly, "12").ok()
+        val warnings = stackWarnings(result, luer3)
+        assertTrue(warnings.any { it.contains("Deca") && it.contains("33%") })
+    }
+
     // Scheduling
 
     @Test
@@ -380,5 +402,48 @@ class DoseCalculatorTest {
         assertEquals("Right", suggestNextSite(sites, listOf("Left")))
         assertEquals("Left", suggestNextSite(sites, listOf("Abdomen", "Right", "Left", "Right")))
         assertEquals("Left", suggestNextSite(sites, emptyList()))
+    }
+
+    // Smart dosing helpers
+
+    @Test
+    fun recommendSyringeSuggestsLargerWhenOverCapacity() {
+        val recommended = recommendSyringe(0.6, insulin30)
+        assertEquals(insulin100, recommended)
+    }
+
+    @Test
+    fun recommendSyringeSuggestsFinerWhenOffMark() {
+        // 0.03 mL on 1.0 mL insulin (0.02 mL marks) is 33% off mark; 0.3 mL insulin has 0.01 mL marks.
+        val recommended = recommendSyringe(0.03, insulin100)
+        assertEquals(insulin30, recommended)
+        assertNull(recommendSyringe(0.20, insulin100))
+    }
+
+    @Test
+    fun suggestCleanBacWaterLandsOnPrintedMark() {
+        val suggestion = suggestCleanBacWater(5.0, 250.0, insulin100)
+        assertTrue(suggestion != null)
+        val reading = readSyringe(suggestion!!.drawMl, insulin100)
+        assertEquals(0.0, reading.offMarkFraction, 0.005)
+    }
+
+    @Test
+    fun peptideAndBlendWarnWhenDoseExceedsVial() {
+        val peptide = calculatePeptide("1", "1", "1500", luer3, 2.0).ok()
+        val pWarnings = peptideWarnings(peptide, luer3)
+        assertTrue(pWarnings.any { it.startsWith("Dose exceeds vial") })
+        assertEquals(WarningSeverity.CRITICAL, classifyWarning(pWarnings.first()))
+
+        val blendRes = calculateBlend(listOf(BlendInput("A", "1")), "1", "1500", 0, luer3, 2.0).ok()
+        val bWarnings = blendWarnings(blendRes, luer3)
+        assertTrue(bWarnings.any { it.startsWith("Dose exceeds vial") })
+    }
+
+    @Test
+    fun cycleTooShortForOneInjectionIsRejected() {
+        val result = calculateStack(stack, luer3, FREQUENCY_OPTIONS[0], "0.5")
+        assertTrue(result is CalcResult.Invalid)
+        assertTrue((result as CalcResult.Invalid).problems.single().contains("Too short"))
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,14 +78,17 @@ fun LockScreen(onUnlock: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
-        GearLogoMark(modifier = Modifier.size(44.dp))
+        AppsByAdamMark(size = 56.dp)
         Icon(
             Icons.Outlined.Lock,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(32.dp)
         )
-        Text(stringResource(R.string.lock_screen_title), style = MaterialTheme.typography.titleMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.lock_screen_title), style = MaterialTheme.typography.titleMedium)
+            AppsByAdamByline()
+        }
         Button(
             onClick = onUnlock,
             interactionSource = interaction,
@@ -158,7 +162,7 @@ fun MainAppScreen(
     }
 
     var menuExpanded by remember { mutableStateOf(false) }
-    var pendingRestore by remember { mutableStateOf<Map<String, String>?>(null) }
+    var pendingRestore by remember { mutableStateOf<PendingRestore?>(null) }
     val isKeyboardOpen = WindowInsets.isImeVisible
     val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
@@ -219,7 +223,10 @@ fun MainAppScreen(
         if (uri != null) {
             scope.launch {
                 when (val read = backup.readFrom(context, uri)) {
-                    is BackupRead.Valid -> pendingRestore = read.values
+                    is BackupRead.Valid -> pendingRestore = PendingRestore(
+                        values = read.values,
+                        summary = summarizeBackup(read.values, read.exportedAtMillis)
+                    )
                     is BackupRead.Failed -> messages.show(resources.getString(read.message))
                 }
             }
@@ -236,19 +243,25 @@ fun MainAppScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GearLogoMark(modifier = Modifier.size(26.dp))
-                            Text(
-                                stringResource(R.string.app_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                            AppsByAdamMark(size = 34.dp)
+                            Column {
+                                Text(
+                                    stringResource(R.string.app_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 22.sp
+                                )
+                                AppsByAdamByline()
+                            }
                         }
                     },
                     actions = {
                         IconButton(onClick = { onThemeToggle(!isDarkMode) }) {
                             Icon(
                                 imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                contentDescription = stringResource(R.string.toggle_theme)
+                                contentDescription = stringResource(
+                                    if (isDarkMode) R.string.switch_to_light_theme else R.string.switch_to_dark_theme
+                                )
                             )
                         }
                         Box {
@@ -455,11 +468,48 @@ fun MainAppScreen(
         }
     }
 
-    pendingRestore?.let { values ->
+    pendingRestore?.let { restore ->
+        val values = restore.values
+        val summary = restore.summary
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
             title = { Text(stringResource(R.string.restore_title)) },
-            text = { Text(stringResource(R.string.restore_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.restore_body))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, gear.hairline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            summary.exportedAtMillis?.let {
+                                Text(
+                                    stringResource(R.string.restore_exported_on, formatDate(it)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                pluralStringResource(R.plurals.restore_presets, summary.presets, summary.presets) + "  •  " +
+                                    pluralStringResource(R.plurals.restore_log_entries, summary.logEntries, summary.logEntries),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                pluralStringResource(R.plurals.restore_vials, summary.vials, summary.vials) + "  •  " +
+                                    pluralStringResource(R.plurals.restore_reminders, summary.reminders, summary.reminders),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -468,7 +518,10 @@ fun MainAppScreen(
                         reloadAll()
                         pendingRestore = null
                         if (restored) {
+                            var undone = false
                             messages.offerUndo(resources.getString(R.string.backup_restored)) {
+                                if (undone) return@offerUndo
+                                undone = true
                                 scope.launch {
                                     backup.replaceAll(previous)
                                     reloadAll()
@@ -488,6 +541,12 @@ fun MainAppScreen(
         )
     }
 }
+
+/** A backup read from disk, held with its counts until the user confirms the restore. */
+private data class PendingRestore(
+    val values: Map<String, String>,
+    val summary: BackupSummary
+)
 
 private data class OnboardingPage(@StringRes val title: Int, @StringRes val body: Int, val icon: ImageVector)
 
