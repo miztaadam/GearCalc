@@ -4,21 +4,31 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Black / graphite / chalk-white palette (matching GearCalc Web)
-val BackgroundDark = Color(0xFF0B0B0B)
-val SurfaceDark = Color(0xFF141414)
+// AppsbyAdam brand tokens (same values as web/src/brand/tokens.css)
+val AbaBg = Color(0xFF060709)
+val AbaTile = Color(0xFF050608)
+val AbaSurface = Color(0xFF0C0E12)
+val AbaBorder = Color(0xFF23252A)
+val AbaChalk = Color(0xFFEAEAE6)
+val AbaSteel = Color(0xFF7A7D82)
+val AbaMuted = Color(0xFF52555C)
+
+// Black / graphite / chalk-white palette (matching GearCalc Web).
+// Base surfaces and ink come from the brand tokens, as on the web.
+val BackgroundDark = AbaBg
+val SurfaceDark = AbaSurface
 val SurfaceElevatedDark = Color(0xFF1A1A1A)
 val SurfaceVariantDark = Color(0xFF202020)
-val OutlineDark = Color(0xFF353535)
+val OutlineDark = AbaBorder
 val HairlineDark = Color(0x14FFFFFF)
 
-val PrimaryCyanDark = Color(0xFFECE9E2)
+val PrimaryCyanDark = AbaChalk
 val PrimaryCyanHiDark = Color(0xFFFFFFFF)
 val OnPrimaryDark = Color(0xFF111111)
 val PrimaryContainerDark = Color(0xFF2C2B29)
 val OnPrimaryContainerDark = Color(0xFFF4F1EA)
 
-val TextPrimaryDark = Color(0xFFECE9E2)
+val TextPrimaryDark = AbaChalk
 val TextSecondaryDark = Color(0xFF9A978F)
 val ErrorDark = Color(0xFFF2958C)
 val OnErrorDark = Color(0xFF3E0806)

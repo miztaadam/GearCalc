@@ -1,7 +1,6 @@
 package com.example.dosagecalculator
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,13 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -41,8 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.example.dosagecalculator.ui.theme.AbaSteel
 import com.example.dosagecalculator.ui.theme.LocalGearColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -56,50 +57,36 @@ private const val MIN_HEIGHT_FOR_GRAPHIC_DP = 460
 // Brand Mark
 // ────────────────────────────────────────────────
 
+/** AppsbyAdam tag mark (res/drawable/aba_mark.xml, shared with the launcher icon). */
 @Composable
-fun GearLogoMark(modifier: Modifier = Modifier.size(28.dp)) {
+fun AppsByAdamMark(modifier: Modifier = Modifier, size: Dp = 32.dp) {
+    Image(
+        painter = painterResource(R.drawable.aba_mark),
+        contentDescription = null,
+        modifier = modifier.size(size)
+    )
+}
+
+/** "by AppsbyAdam" maker byline, styled like the web header. */
+@Composable
+fun AppsByAdamByline(modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
-    Canvas(modifier = modifier) {
-        val sx = size.width / 32f
-        val sy = size.height / 32f
-        rotate(degrees = -45f, pivot = Offset(size.width / 2f, size.height / 2f)) {
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(8f * sx, 13.5f * sy),
-                size = Size(8f * sx, 5f * sy),
-                cornerRadius = CornerRadius(1f * sx, 1f * sy)
-            )
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset(6.5f * sx, 12f * sy),
-                size = Size(16f * sx, 8f * sy),
-                cornerRadius = CornerRadius(2f * sx, 2f * sy),
-                style = Stroke(width = 1.6f * sx)
-            )
-            drawLine(
-                color = ink,
-                start = Offset(1.5f * sx, 16f * sy),
-                end = Offset(6.5f * sx, 16f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = ink,
-                start = Offset(22.5f * sx, 16f * sy),
-                end = Offset(28.5f * sx, 16f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = ink,
-                start = Offset(28.5f * sx, 12.5f * sy),
-                end = Offset(28.5f * sx, 19.5f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-        }
-    }
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
+                append("by ")
+            }
+            withStyle(SpanStyle(color = ink)) { append("Apps") }
+            withStyle(SpanStyle(color = AbaSteel)) { append("by") }
+            withStyle(SpanStyle(color = ink)) { append("Adam") }
+        },
+        fontSize = 13.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = (-0.2).sp,
+        maxLines = 1,
+        modifier = modifier.semantics { contentDescription = "by AppsbyAdam" }
+    )
 }
 
 // ────────────────────────────────────────────────

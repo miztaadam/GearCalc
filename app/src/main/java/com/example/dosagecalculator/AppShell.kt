@@ -70,14 +70,17 @@ fun LockScreen(onUnlock: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
-        GearLogoMark(modifier = Modifier.size(44.dp))
+        AppsByAdamMark(size = 56.dp)
         Icon(
             Icons.Default.Lock,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(32.dp)
         )
-        Text("GearCalc is locked", style = MaterialTheme.typography.titleMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("GearCalc is locked", style = MaterialTheme.typography.titleMedium)
+            AppsByAdamByline()
+        }
         Button(
             onClick = onUnlock,
             interactionSource = interaction,
@@ -225,12 +228,16 @@ fun MainAppScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GearLogoMark(modifier = Modifier.size(26.dp))
-                            Text(
-                                "GearCalc",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                            AppsByAdamMark(size = 34.dp)
+                            Column {
+                                Text(
+                                    "GearCalc",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 22.sp
+                                )
+                                AppsByAdamByline()
+                            }
                         }
                     },
                     actions = {
