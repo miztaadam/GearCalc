@@ -70,16 +70,13 @@ fun AppsByAdamMark(modifier: Modifier = Modifier, size: Dp = 32.dp) {
     )
 }
 
-/** "by AppsbyAdam" maker byline, styled like the web header. */
+/** "AppsbyAdam" maker byline, styled like the web header. */
 @Composable
 fun AppsByAdamByline(modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.onSurface
     val description = stringResource(R.string.byline_description)
     Text(
         text = buildAnnotatedString {
-            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Normal)) {
-                append("by ")
-            }
             withStyle(SpanStyle(color = ink)) { append("Apps") }
             withStyle(SpanStyle(color = AbaSteel)) { append("by") }
             withStyle(SpanStyle(color = ink)) { append("Adam") }

@@ -5,7 +5,7 @@
     <!-- App shell -->
     <string name="app_title">GearCalc</string>
     <string name="app_tagline">Precision dosing, tracked.</string>
-    <string name="byline_description">by AppsbyAdam</string>
+    <string name="byline_description">AppsbyAdam</string>
     <string name="nav_calculate">Calculate</string>
     <string name="nav_log">Log</string>
     <string name="nav_vials">Vials</string>

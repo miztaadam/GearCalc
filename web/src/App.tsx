@@ -278,7 +278,6 @@ export default function App({ dark, onThemeToggle }: { dark: boolean; onThemeTog
         <div className="title-block">
           <h1>GearCalc</h1>
           <p className="byline">
-            by{' '}
             <span className="aba-wordmark">
               Apps<span>by</span>Adam
             </span>
