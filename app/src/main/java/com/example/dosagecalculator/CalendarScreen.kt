@@ -20,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -31,17 +34,19 @@ import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 private const val OVERDUE_LOOKBACK_DAYS = 8
 private const val MAX_PIP_COUNT = 120
 
-private fun DoseStatus.label(): String = when (this) {
-    DoseStatus.TAKEN -> "Taken"
-    DoseStatus.DUE -> "Due"
-    DoseStatus.MISSED -> "Missed"
-    DoseStatus.UPCOMING -> "Upcoming"
-}
+@Composable
+private fun DoseStatus.label(): String = stringResource(
+    when (this) {
+        DoseStatus.TAKEN -> R.string.status_taken
+        DoseStatus.DUE -> R.string.status_due
+        DoseStatus.MISSED -> R.string.status_missed
+        DoseStatus.UPCOMING -> R.string.status_upcoming
+    }
+)
 
 @Composable
 private fun DoseStatus.color(): Color {
@@ -54,10 +59,10 @@ private fun DoseStatus.color(): Color {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DoseCalendar(viewModel: TrackerViewModel) {
     val gear = LocalGearColors.current
+    val locale = LocalConfiguration.current.locales[0]
     val now = System.currentTimeMillis()
     val today = startOfDay(now)
     var monthOffset by rememberSaveable { mutableIntStateOf(0) }
@@ -94,7 +99,7 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
     ) {
         if (reminders.isEmpty()) {
             Text(
-                "Add a reminder to see scheduled doses here.",
+                stringResource(R.string.calendar_no_reminders),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -102,7 +107,7 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
         }
 
         if (dueNow.isNotEmpty()) {
-            SectionCard(title = "Due now", accentStripColor = gear.due) {
+            SectionCard(title = stringResource(R.string.calendar_due_now), accentStripColor = gear.due) {
                 dueNow.forEach { dose ->
                     DoseRow(
                         dose = dose,
@@ -123,16 +128,16 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
             Triple(reminder, progress, doses)
         }
         if (cycles.isNotEmpty()) {
-            SectionCard("Cycle progress") {
+            SectionCard(stringResource(R.string.calendar_cycle_progress)) {
                 cycles.forEach { (reminder, progress, doses) ->
                     CycleRow(reminder.label, progress, doses)
                 }
             }
         }
 
-        SectionCard("Calendar") {
+        SectionCard(stringResource(R.string.calendar_title)) {
             MonthHeader(
-                title = SimpleDateFormat("LLLL yyyy", Locale.getDefault()).format(Date(monthStart)),
+                title = SimpleDateFormat("LLLL yyyy", locale).format(Date(monthStart)),
                 showTodayButton = monthOffset != 0,
                 onToday = {
                     monthOffset = 0
@@ -178,11 +183,11 @@ fun DoseCalendar(viewModel: TrackerViewModel) {
 
         val dayDoses = dosesByDay[selectedDay].orEmpty()
         val dayEntries = entriesByDay[selectedDay].orEmpty()
-        val selectedTitle = SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date(selectedDay))
+        val selectedTitle = SimpleDateFormat("EEEE, MMM d", locale).format(Date(selectedDay))
         SectionCard(selectedTitle) {
             if (dayDoses.isEmpty() && dayEntries.isEmpty()) {
                 Text(
-                    "Nothing scheduled or logged.",
+                    stringResource(R.string.calendar_nothing),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -239,24 +244,20 @@ private fun DoseRow(dose: ScheduledDose, onLog: (() -> Unit)?) {
         Column(modifier = Modifier.weight(1f)) {
             Text(dose.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "${dose.status.label()}  •  ${formatDate(dose.atMillis)}, ${formatTime(dose.atMillis)}",
+                stringResource(R.string.calendar_dose_status, dose.status.label(), formatDate(dose.atMillis), formatTime(dose.atMillis)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (onLog != null) {
-            TextButton(onClick = onLog) { Text("Log") }
+            TextButton(onClick = onLog) { Text(stringResource(R.string.nav_log)) }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CycleRow(
-    label: String,
-    progress: CycleProgress,
-    doses: List<ScheduledDose>
-) {
+private fun CycleRow(label: String, progress: CycleProgress, doses: List<ScheduledDose>) {
     val gear = LocalGearColors.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -266,8 +267,11 @@ private fun CycleRow(
         ) {
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "${progress.taken} of ${progress.total} doses" +
-                    if (progress.missed > 0) ", ${progress.missed} missed" else "",
+                if (progress.missed > 0) {
+                    pluralStringResource(R.plurals.cycle_progress_missed, progress.total, progress.taken, progress.total, progress.missed)
+                } else {
+                    pluralStringResource(R.plurals.cycle_progress, progress.total, progress.taken, progress.total)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -300,9 +304,7 @@ private fun CycleRow(
             }
         } else {
             LinearProgressIndicator(
-                progress = {
-                    if (progress.total > 0) progress.taken.toFloat() / progress.total else 0f
-                },
+                progress = { if (progress.total > 0) progress.taken.toFloat() / progress.total else 0f },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
@@ -328,7 +330,7 @@ private fun MonthHeader(
         IconButton(onClick = onPrevious) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = "Previous month"
+                contentDescription = stringResource(R.string.calendar_previous_month)
             )
         }
         Row(
@@ -356,7 +358,7 @@ private fun MonthHeader(
         IconButton(onClick = onNext) {
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Next month"
+                contentDescription = stringResource(R.string.calendar_next_month)
             )
         }
     }
@@ -428,16 +430,13 @@ private fun DayCell(
 ) {
     val statuses = doses.map { it.status }.distinct()
     val summary = (listOf("$dayOfMonth") + statuses.map { it.label() } +
-        listOfNotNull("Logged".takeIf { hasEntry && DoseStatus.TAKEN !in statuses }))
+        listOfNotNull(stringResource(R.string.status_logged).takeIf { hasEntry && DoseStatus.TAKEN !in statuses }))
         .joinToString(", ")
-
     val cellModifier = if (isSelected) {
         Modifier
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
             .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-    } else {
-        Modifier
-    }
+    } else Modifier
 
     Column(
         modifier = Modifier
@@ -504,7 +503,7 @@ private fun Legend() {
         ) {
             StatusDot(MaterialTheme.colorScheme.primary, size = 8)
             Text(
-                "Logged",
+                stringResource(R.string.status_logged),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

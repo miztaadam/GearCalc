@@ -1,24 +1,30 @@
 package com.example.dosagecalculator
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import com.example.dosagecalculator.ui.theme.AbaSteel
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,15 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,9 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.dosagecalculator.ui.theme.LocalGearColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
+import kotlin.math.abs
 
 private const val MIN_HEIGHT_FOR_GRAPHIC_DP = 460
 
@@ -56,50 +60,34 @@ private const val MIN_HEIGHT_FOR_GRAPHIC_DP = 460
 // Brand Mark
 // ────────────────────────────────────────────────
 
+/** AppsbyAdam tag mark (res/drawable/aba_mark.xml, shared with the launcher icon and widget). */
 @Composable
-fun GearLogoMark(modifier: Modifier = Modifier.size(28.dp)) {
+fun AppsByAdamMark(modifier: Modifier = Modifier, size: Dp = 32.dp) {
+    Image(
+        painter = painterResource(R.drawable.aba_mark),
+        contentDescription = null,
+        modifier = modifier.size(size)
+    )
+}
+
+/** "AppsbyAdam" maker byline, styled like the web header. */
+@Composable
+fun AppsByAdamByline(modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
-    Canvas(modifier = modifier) {
-        val sx = size.width / 32f
-        val sy = size.height / 32f
-        rotate(degrees = -45f, pivot = Offset(size.width / 2f, size.height / 2f)) {
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(8f * sx, 13.5f * sy),
-                size = Size(8f * sx, 5f * sy),
-                cornerRadius = CornerRadius(1f * sx, 1f * sy)
-            )
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset(6.5f * sx, 12f * sy),
-                size = Size(16f * sx, 8f * sy),
-                cornerRadius = CornerRadius(2f * sx, 2f * sy),
-                style = Stroke(width = 1.6f * sx)
-            )
-            drawLine(
-                color = ink,
-                start = Offset(1.5f * sx, 16f * sy),
-                end = Offset(6.5f * sx, 16f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = ink,
-                start = Offset(22.5f * sx, 16f * sy),
-                end = Offset(28.5f * sx, 16f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = ink,
-                start = Offset(28.5f * sx, 12.5f * sy),
-                end = Offset(28.5f * sx, 19.5f * sy),
-                strokeWidth = 1.6f * sx,
-                cap = StrokeCap.Round
-            )
-        }
-    }
+    val description = stringResource(R.string.byline_description)
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = ink)) { append("Apps") }
+            withStyle(SpanStyle(color = AbaSteel)) { append("by") }
+            withStyle(SpanStyle(color = ink)) { append("Adam") }
+        },
+        fontSize = 13.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = (-0.2).sp,
+        maxLines = 1,
+        modifier = modifier.semantics { contentDescription = description }
+    )
 }
 
 // ────────────────────────────────────────────────
@@ -107,7 +95,11 @@ fun GearLogoMark(modifier: Modifier = Modifier.size(28.dp)) {
 // ────────────────────────────────────────────────
 
 /** Runs in the app-wide scope, so an Undo stays available after leaving the screen it came from. */
-class AppMessages(private val host: SnackbarHostState, private val scope: CoroutineScope) {
+class AppMessages(
+    private val host: SnackbarHostState,
+    private val scope: CoroutineScope,
+    private val undoLabel: String
+) {
     fun show(message: String) {
         scope.launch {
             host.currentSnackbarData?.dismiss()
@@ -118,19 +110,13 @@ class AppMessages(private val host: SnackbarHostState, private val scope: Corout
     fun offerUndo(message: String, undo: () -> Unit) {
         scope.launch {
             host.currentSnackbarData?.dismiss()
-            val result = host.showSnackbar(
-                message = message,
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Long
-            )
+            val result = host.showSnackbar(message = message, actionLabel = undoLabel, duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) undo()
         }
     }
 }
 
-val LocalMessages = staticCompositionLocalOf<AppMessages> {
-    error("No AppMessages provided")
-}
+val LocalMessages = staticCompositionLocalOf<AppMessages> { error("No AppMessages provided") }
 
 @Composable
 fun WarningText(
@@ -141,7 +127,7 @@ fun WarningText(
     val gear = LocalGearColors.current
     val resolved = severity ?: classifyWarning(message)
     val ink = if (resolved == WarningSeverity.CRITICAL) MaterialTheme.colorScheme.error else gear.warn
-    val icon = if (resolved == WarningSeverity.CRITICAL) Icons.Default.WarningAmber else Icons.Default.Info
+    val icon = if (resolved == WarningSeverity.CRITICAL) Icons.Outlined.WarningAmber else Icons.Outlined.Info
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -161,7 +147,7 @@ fun WarningText(
                 .size(16.dp)
         )
         Text(
-            text = message,
+            message,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = ink,
@@ -197,10 +183,6 @@ fun StatusPill(
 // Inputs
 // ────────────────────────────────────────────────
 
-/**
- * Bad input gets a red outline and the reason goes in the result bar, so errors never shift the
- * layout. Turn off [flagEmpty] for optional fields, or forms that start out blank.
- */
 @Composable
 fun DecimalField(
     value: String,
@@ -234,29 +216,20 @@ fun <T> OptionDropdown(
     selectedLabel: (T) -> String = optionLabel
 ) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
-        modifier = modifier
-    ) {
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }, modifier = modifier) {
         OutlinedTextField(
             value = selectedLabel(selected),
             onValueChange = {},
             readOnly = true,
             singleLine = true,
             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-            },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
         )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(optionLabel(option)) },
@@ -270,12 +243,55 @@ fun <T> OptionDropdown(
     }
 }
 
+/** Syringe size plus the spacing of the marks printed on it. */
+@Composable
+fun SyringePicker(
+    syringe: SyringeOption,
+    options: List<SyringeOption>,
+    onSelect: (SyringeOption) -> Unit,
+    onMarkSpacingChange: (Double) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OptionDropdown(
+            label = stringResource(R.string.syringe),
+            selected = syringe,
+            options = options,
+            optionLabel = { it.label },
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                stringResource(R.string.marks_every),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            markSpacingOptions(syringe).forEach { spacing ->
+                FilterChip(
+                    selected = abs(syringe.markMl - spacing) < 1e-9,
+                    onClick = { onMarkSpacingChange(spacing) },
+                    label = { Text(markSpacingLabel(syringe, spacing)) },
+                    shape = RoundedCornerShape(10.dp)
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.marks_assumption, markSpacingLabel(syringe, syringe.markMl)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DatePickerAlert(initialMillis: Long, onConfirm: (Long) -> Unit, onDismiss: () -> Unit) {
-    val state = rememberDatePickerState(
-        initialSelectedDateMillis = localDayToUtcMillis(initialMillis)
-    )
+    val state = rememberDatePickerState(initialSelectedDateMillis = localDayToUtcMillis(initialMillis))
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -283,12 +299,10 @@ fun DatePickerAlert(initialMillis: Long, onConfirm: (Long) -> Unit, onDismiss: (
                 state.selectedDateMillis?.let { onConfirm(utcDayToLocalMillis(it)) }
                 onDismiss()
             }) {
-                Text("OK")
+                Text(stringResource(R.string.ok))
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     ) {
         DatePicker(state = state)
     }
@@ -310,12 +324,10 @@ fun TimePickerAlert(
                 onConfirm(state.hour, state.minute)
                 onDismiss()
             }) {
-                Text("OK")
+                Text(stringResource(R.string.ok))
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
         text = { TimePicker(state = state) }
     )
 }
@@ -339,7 +351,11 @@ fun SectionCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, gear.hairline)
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
             if (accentStripColor != null) {
                 Box(
                     modifier = Modifier
@@ -362,10 +378,11 @@ fun SectionCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = title,
+                        title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
                     )
                     headerAction?.invoke()
                 }
@@ -386,56 +403,70 @@ fun EmptyStateCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 36.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier.padding(bottom = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
             visual()
         }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface
+            textAlign = TextAlign.Center
         )
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         actions()
     }
 }
 
 @Composable
-fun EmptyMessage(message: String, modifier: Modifier = Modifier) {
-    Text(
-        message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(16.dp)
-    )
+fun EmptyMessage(
+    message: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                modifier = Modifier.size(40.dp)
+            )
+        }
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (actionLabel != null && onAction != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
 }
-
-fun formatDate(millis: Long): String =
-    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
-
-fun formatTime(millis: Long): String =
-    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))
 
 // ────────────────────────────────────────────────
 // Result bar
 // ────────────────────────────────────────────────
 
-/** Pinned clinical instrument bar under each calculator, keeping the answer & syringe live in view. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Pinned clinical instrument bar under each calculator, keeping answer & syringe live in view. */
 @Composable
 fun ResultBar(
     syringe: SyringeOption,
@@ -443,17 +474,11 @@ fun ResultBar(
     segments: List<SyringeSegment>,
     problems: List<String>,
     onLogDose: () -> Unit,
-    warnings: List<String>? = null,
-    onSelectSyringe: ((SyringeOption) -> Unit)? = null
+    warnings: List<String>? = null
 ) {
     val gear = LocalGearColors.current
     val logInteraction = remember { MutableInteractionSource() }
     val activeWarnings = if (reading == null) emptyList() else (warnings ?: readingWarnings(reading, syringe))
-    val recommended = if (reading != null && onSelectSyringe != null) {
-        recommendSyringe(reading.exactMl, syringe)
-    } else {
-        null
-    }
 
     Surface(
         color = gear.surfaceElevated,
@@ -466,27 +491,28 @@ fun ResultBar(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val hasRoom = LocalConfiguration.current.screenHeightDp >= MIN_HEIGHT_FOR_GRAPHIC_DP
-            val showGraphic = hasRoom && !WindowInsets.isImeVisible
+            val windowHeightDp = with(LocalDensity.current) {
+                LocalWindowInfo.current.containerSize.height.toDp().value
+            }
+            val showGraphic = windowHeightDp >= MIN_HEIGHT_FOR_GRAPHIC_DP
 
             if (reading == null) {
                 if (showGraphic) {
-                    SyringeGraphic(
-                        syringe = syringe,
-                        segments = emptyList(),
-                        compact = true
-                    )
+                    SyringeGraphic(syringe = syringe, segments = emptyList(), compact = true)
                 }
                 Text(
-                    "Can't calculate yet",
+                    stringResource(R.string.cannot_calculate),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
                 )
-                val summary = problems.take(2).joinToString("  •  ") +
-                    if (problems.size > 2) " (+${problems.size - 2} more)" else ""
+                val first = problems.firstOrNull().orEmpty()
                 Text(
-                    summary,
+                    if (problems.size > 1) {
+                        pluralStringResource(R.plurals.problems_more, problems.size - 1, first, problems.size - 1)
+                    } else {
+                        first
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,
@@ -512,42 +538,52 @@ fun ResultBar(
                         MaterialTheme.colorScheme.primary
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = if (syringe.isU100) {
-                                    String.format(Locale.US, "%.1f", reading.exactMl * 100.0)
-                                } else {
-                                    String.format(Locale.US, "%.3f", reading.exactMl)
-                                },
-                                fontSize = 28.sp,
-                                lineHeight = 30.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = readoutColor,
-                                style = MaterialTheme.typography.displaySmall
-                            )
-                            Text(
-                                text = if (syringe.isU100) "u" else "mL",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = readoutColor,
-                                modifier = Modifier.padding(bottom = 3.dp)
-                            )
-                            if (syringe.isU100) {
+                        AnimatedContent(
+                            targetState = reading.exactMl,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
+                            label = "resultVolume"
+                        ) { exactMl ->
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    text = String.format(Locale.US, "%.3f mL", reading.exactMl),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                                    text = if (syringe.isU100) {
+                                        formatUnits(exactMl * 100.0)
+                                    } else {
+                                        trimNumber(exactMl)
+                                    },
+                                    fontSize = 28.sp,
+                                    lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = readoutColor,
+                                    style = MaterialTheme.typography.displaySmall
                                 )
+                                Text(
+                                    text = if (syringe.isU100) "u" else "mL",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = readoutColor,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
+                                if (syringe.isU100) {
+                                    Text(
+                                        text = "${trimNumber(exactMl)} mL",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+                                    )
+                                }
                             }
                         }
                         Text(
-                            text = "▼ Nearest mark ${formatMark(reading.markMl, syringe)}",
+                            "▼ ${formatMark(reading.markMl, syringe)}  •  ${roundingLabel(reading, syringe)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (reading.direction == Rounding.Up) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -561,35 +597,45 @@ fun ResultBar(
                             .defaultMinSize(minHeight = 44.dp)
                             .tactilePress(logInteraction)
                     ) {
-                        Text("Log Dose", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.log_dose), fontWeight = FontWeight.SemiBold)
                     }
                 }
-                activeWarnings.forEach { WarningText(it) }
-                if (recommended != null && onSelectSyringe != null) {
-                    val switchInteraction = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = { onSelectSyringe(recommended) },
-                        interactionSource = switchInteraction,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tactilePress(switchInteraction)
-                    ) {
-                        Icon(
-                            Icons.Default.SwapHoriz,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Switch to ${recommended.label}")
-                    }
+                // The bar is pinned over the form, so keep it short: critical warnings keep their full
+                // card, while advisory ones share one slim line.
+                val (critical, advisory) = activeWarnings.partition {
+                    classifyWarning(it) == WarningSeverity.CRITICAL
                 }
+                critical.forEach { WarningText(it, WarningSeverity.CRITICAL) }
+                if (advisory.isNotEmpty()) AdvisoryNote(advisory)
             }
         }
+    }
+}
+
+/** Advisory warnings as one slim line under the reading, instead of a full card. */
+@Composable
+private fun AdvisoryNote(advisory: List<String>) {
+    val ink = LocalGearColors.current.warn
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Info,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            advisory.joinToString("  ·  "),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = ink,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -615,6 +661,7 @@ fun PresetButton(
     activePreset: String? = null
 ) {
     val messages = LocalMessages.current
+    val resources = LocalResources.current
     var sheetOpen by remember { mutableStateOf(false) }
     var naming by rememberSaveable { mutableStateOf(false) }
     var confirmOverwrite by rememberSaveable { mutableStateOf(false) }
@@ -622,18 +669,11 @@ fun PresetButton(
     val saveInteraction = remember { MutableInteractionSource() }
 
     fun save() {
-        if (onSave()) {
-            messages.show("Preset saved")
-        } else {
-            messages.show("Couldn't save that preset.")
-        }
+        messages.show(resources.getString(if (onSave()) R.string.preset_saved else R.string.preset_save_failed))
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { sheetOpen = true },
                 interactionSource = loadInteraction,
@@ -643,13 +683,13 @@ fun PresetButton(
                     .tactilePress(loadInteraction)
             ) {
                 Icon(
-                    Icons.Default.Bookmarks,
+                    Icons.Outlined.Bookmarks,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(ButtonDefaults.IconSize)
                 )
                 Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Presets (${presets.size})")
+                Text(stringResource(R.string.presets_count, presets.size))
             }
             OutlinedButton(
                 onClick = { naming = true },
@@ -660,13 +700,13 @@ fun PresetButton(
                     .tactilePress(saveInteraction)
             ) {
                 Icon(
-                    Icons.Default.Save,
+                    Icons.Outlined.Save,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(ButtonDefaults.IconSize)
                 )
                 Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Save Preset")
+                Text(stringResource(R.string.save_preset))
             }
         }
 
@@ -682,7 +722,7 @@ fun PresetButton(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        Icons.Default.Bookmarks,
+                        Icons.Outlined.Bookmarks,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(13.dp)
@@ -715,12 +755,12 @@ fun PresetButton(
                 Text(title, style = MaterialTheme.typography.titleMedium)
 
                 if (unreadable > 0) {
-                    WarningText("$unreadable saved preset(s) couldn't be read and were skipped.")
+                    WarningText(pluralStringResource(R.plurals.unreadable_presets, unreadable, unreadable))
                 }
 
                 if (presets.isEmpty()) {
                     Text(
-                        "Nothing saved yet.",
+                        stringResource(R.string.nothing_saved),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -749,12 +789,12 @@ fun PresetButton(
                             IconButton(onClick = {
                                 onDelete(preset.name)?.let { undo ->
                                     sheetOpen = false
-                                    messages.offerUndo("${preset.name} deleted", undo)
+                                    messages.offerUndo(resources.getString(R.string.item_deleted, preset.name), undo)
                                 }
                             }) {
                                 Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete ${preset.name}",
+                                    Icons.Outlined.Delete,
+                                    contentDescription = stringResource(R.string.delete_item, preset.name),
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }
@@ -789,7 +829,7 @@ fun PresetButton(
 
         AlertDialog(
             onDismissRequest = ::cancelNaming,
-            title = { Text("Save Preset") },
+            title = { Text(stringResource(R.string.save_preset)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -803,11 +843,7 @@ fun PresetButton(
                             .focusRequester(focusRequester)
                     )
                     currentLasts?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
@@ -816,20 +852,14 @@ fun PresetButton(
                     onClick = {
                         naming = false
                         val name = nameInput.trim()
-                        if (presets.any { it.name.equals(name, ignoreCase = true) }) {
-                            confirmOverwrite = true
-                        } else {
-                            save()
-                        }
+                        if (presets.any { it.name.equals(name, ignoreCase = true) }) confirmOverwrite = true else save()
                     },
                     enabled = nameInput.isNotBlank()
                 ) {
-                    Text("Save")
+                    Text(stringResource(R.string.save))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = ::cancelNaming) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = ::cancelNaming) { Text(stringResource(R.string.cancel)) } }
         )
     }
 
@@ -841,19 +871,17 @@ fun PresetButton(
 
         AlertDialog(
             onDismissRequest = ::backToNaming,
-            title = { Text("Replace preset?") },
-            text = { Text("A preset called \"${nameInput.trim()}\" already exists.") },
+            title = { Text(stringResource(R.string.replace_preset_title)) },
+            text = { Text(stringResource(R.string.replace_preset_body, nameInput.trim())) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmOverwrite = false
                     save()
                 }) {
-                    Text("Replace")
+                    Text(stringResource(R.string.replace))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = ::backToNaming) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = ::backToNaming) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }

@@ -2,29 +2,38 @@ package com.example.dosagecalculator
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,28 +45,27 @@ import java.util.Locale
 
 private const val NAV_OVERDUE_LOOKBACK_DAYS = 8
 
-enum class AppDestination(val label: String, val icon: ImageVector) {
-    CALCULATE("Calculate", Icons.Default.Calculate),
-    LOG("Log", Icons.Default.CalendarMonth),
-    VIALS("Vials", Icons.Default.Science)
+private fun backupFilename(nowMillis: Long): String =
+    "gearcalc-backup-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))}.json"
+
+enum class AppDestination(@StringRes val label: Int, val icon: ImageVector) {
+    CALCULATE(R.string.nav_calculate, Icons.Outlined.Calculate),
+    LOG(R.string.nav_log, Icons.Outlined.CalendarMonth),
+    VIALS(R.string.nav_vials, Icons.Outlined.Science)
 }
 
-enum class CalculatorMode(val label: String) {
-    STACK("Oil Stack"),
-    PEPTIDE("Peptide"),
-    BLEND("Blend")
+enum class CalculatorMode(@StringRes val label: Int) {
+    STACK(R.string.mode_oil_stack),
+    PEPTIDE(R.string.mode_peptide),
+    BLEND(R.string.mode_blend)
 }
+
+/** Restores a remembered enum by name, falling back if it was renamed or never saved. */
+private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
+    enumValues<T>().find { it.name == name } ?: default
 
 /** A notification asking to open the log, optionally with a form ready for [reminderId]. */
 data class OpenLogRequest(val reminderId: String?)
-
-private data class PendingRestore(
-    val values: Map<String, String>,
-    val summary: BackupSummary
-)
-
-private fun backupFilename(nowMillis: Long): String =
-    "gearcalc-backup-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))}.json"
 
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
@@ -70,28 +78,30 @@ fun LockScreen(onUnlock: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
     ) {
-        GearLogoMark(modifier = Modifier.size(44.dp))
+        AppsByAdamMark(size = 56.dp)
         Icon(
-            Icons.Default.Lock,
+            Icons.Outlined.Lock,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(32.dp)
         )
-        Text("GearCalc is locked", style = MaterialTheme.typography.titleMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.lock_screen_title), style = MaterialTheme.typography.titleMedium)
+            AppsByAdamByline()
+        }
         Button(
             onClick = onUnlock,
             interactionSource = interaction,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.tactilePress(interaction)
-        ) {
-            Text("Unlock")
-        }
+        ) { Text(stringResource(R.string.unlock)) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainAppScreen(
+    settings: SettingsRepository,
     isDarkMode: Boolean,
     onThemeToggle: (Boolean) -> Unit,
     lockEnabled: Boolean,
@@ -101,24 +111,18 @@ fun MainAppScreen(
 ) {
     val gear = LocalGearColors.current
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val backup = context.appContainer.backup
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val messages = remember(snackbar, scope) { AppMessages(snackbar, scope) }
+    val undoLabel = stringResource(R.string.undo)
+    val messages = remember(snackbar, scope, undoLabel) { AppMessages(snackbar, scope, undoLabel) }
 
-    val stackViewModel: StackViewModel = viewModel()
-    val peptideViewModel: PeptideViewModel = viewModel()
-    val blendViewModel: BlendViewModel = viewModel()
-    val trackerViewModel: TrackerViewModel = viewModel()
+    val stackViewModel: StackViewModel = viewModel(factory = AppViewModelFactory)
+    val peptideViewModel: PeptideViewModel = viewModel(factory = AppViewModelFactory)
+    val blendViewModel: BlendViewModel = viewModel(factory = AppViewModelFactory)
+    val trackerViewModel: TrackerViewModel = viewModel(factory = AppViewModelFactory)
 
-    var destination by rememberSaveable { mutableStateOf(AppDestination.CALCULATE) }
-    var calculatorMode by rememberSaveable { mutableStateOf(CalculatorMode.STACK) }
-    var logSection by rememberSaveable { mutableStateOf(LogSection.HISTORY) }
-    var menuExpanded by remember { mutableStateOf(false) }
-    var pendingRestore by remember { mutableStateOf<PendingRestore?>(null) }
-    val isKeyboardOpen = WindowInsets.isImeVisible
-    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
-
-    // Live nav status badges: due doses (Log) and low/expired vials (Vials).
     val now = System.currentTimeMillis()
     val dueCount = remember(trackerViewModel.reminders, trackerViewModel.entries, now / 60_000L) {
         val today = startOfDay(now)
@@ -140,6 +144,27 @@ fun MainAppScreen(
             vial.isPastDiscard(now) || trackerViewModel.forecast(vial)?.isLow == true
         }
     }
+
+    // The app reopens where it was left: the remembered tab seeds the state, and every change is saved.
+    var destination by rememberSaveable {
+        mutableStateOf(enumOrDefault(settings.lastDestination, AppDestination.CALCULATE))
+    }
+    var calculatorMode by rememberSaveable {
+        mutableStateOf(enumOrDefault(settings.lastCalculator, CalculatorMode.STACK))
+    }
+    var logSection by rememberSaveable {
+        mutableStateOf(enumOrDefault(settings.lastLogSection, LogSection.HISTORY))
+    }
+    LaunchedEffect(destination, calculatorMode, logSection) {
+        settings.lastDestination = destination.name
+        settings.lastCalculator = calculatorMode.name
+        settings.lastLogSection = logSection.name
+    }
+
+    var menuExpanded by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<PendingRestore?>(null) }
+    val isKeyboardOpen = WindowInsets.isImeVisible
+    val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     // A screen too short to scroll couldn't bring a hidden top bar back, and the menu lives there.
     LaunchedEffect(destination, calculatorMode, logSection) {
@@ -172,12 +197,7 @@ fun MainAppScreen(
     }
 
     val addVial: AddVialAction = { name, totalMlInput, drawMl, frequency ->
-        trackerViewModel.vialDraft = VialDraft(
-            name,
-            totalMlInput,
-            trimNumber(drawMl),
-            frequency.label
-        )
+        trackerViewModel.vialDraft = VialDraft(name, totalMlInput, trimNumber(drawMl), frequency.label)
         destination = AppDestination.VIALS
     }
 
@@ -193,23 +213,21 @@ fun MainAppScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val saved = BackupManager.exportTo(context, uri)
-                messages.show(if (saved) "Backup saved" else "Couldn't save the backup.")
+                val saved = backup.exportTo(context, uri)
+                messages.show(resources.getString(if (saved) R.string.backup_saved else R.string.backup_save_failed))
             }
         }
     }
 
-    val importBackup = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                when (val read = BackupManager.readFrom(context, uri)) {
+                when (val read = backup.readFrom(context, uri)) {
                     is BackupRead.Valid -> pendingRestore = PendingRestore(
                         values = read.values,
                         summary = summarizeBackup(read.values, read.exportedAtMillis)
                     )
-                    is BackupRead.Failed -> messages.show(read.message)
+                    is BackupRead.Failed -> messages.show(resources.getString(read.message))
                 }
             }
         }
@@ -225,34 +243,37 @@ fun MainAppScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            GearLogoMark(modifier = Modifier.size(26.dp))
-                            Text(
-                                "GearCalc",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
+                            AppsByAdamMark(size = 34.dp)
+                            Column {
+                                Text(
+                                    stringResource(R.string.app_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 22.sp
+                                )
+                                AppsByAdamByline()
+                            }
                         }
                     },
                     actions = {
                         IconButton(onClick = { onThemeToggle(!isDarkMode) }) {
                             Icon(
-                                imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = if (isDarkMode) "Switch to light theme" else "Switch to dark theme"
+                                imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                                contentDescription = stringResource(
+                                    if (isDarkMode) R.string.switch_to_light_theme else R.string.switch_to_dark_theme
+                                )
                             )
                         }
                         Box {
                             IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More Options")
+                                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.more_options))
                             }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false }
-                            ) {
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("App Lock") },
+                                    text = { Text(stringResource(R.string.menu_app_lock)) },
                                     trailingIcon = {
                                         if (lockEnabled) {
-                                            Icon(Icons.Default.Check, contentDescription = "On")
+                                            Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.on))
                                         }
                                     },
                                     onClick = {
@@ -260,19 +281,19 @@ fun MainAppScreen(
                                         if (lockEnabled || AppLock.isAvailable(context)) {
                                             onLockToggle()
                                         } else {
-                                            messages.show("Set up a screen lock on this device first.")
+                                            messages.show(resources.getString(R.string.app_lock_needs_screen_lock))
                                         }
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Export Backup") },
+                                    text = { Text(stringResource(R.string.menu_export_backup)) },
                                     onClick = {
                                         menuExpanded = false
                                         exportBackup.launch(backupFilename(System.currentTimeMillis()))
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Import Backup") },
+                                    text = { Text(stringResource(R.string.menu_import_backup)) },
                                     onClick = {
                                         menuExpanded = false
                                         importBackup.launch(arrayOf("application/json"))
@@ -325,7 +346,7 @@ fun MainAppScreen(
                                             Icon(item.icon, contentDescription = null)
                                         }
                                     },
-                                    label = { Text(item.label) }
+                                    label = { Text(stringResource(item.label)) }
                                 )
                             }
                         }
@@ -335,73 +356,127 @@ fun MainAppScreen(
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background
         ) { innerPadding ->
-            AnimatedContent(
-                targetState = destination,
-                transitionSpec = {
-                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    GearMotion.directionalSlide(dir)
-                },
-                label = "DestinationTransition",
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
-            ) { current ->
-                when (current) {
-                    AppDestination.CALCULATE -> Column(modifier = Modifier.fillMaxSize()) {
-                        SingleChoiceSegmentedButtonRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            CalculatorMode.entries.forEachIndexed { index, mode ->
-                                SegmentedButton(
-                                    selected = calculatorMode == mode,
-                                    onClick = { calculatorMode = mode },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index,
-                                        CalculatorMode.entries.size
-                                    ),
-                                    label = { Text(mode.label) }
-                                )
+            ) {
+                val isWideScreen = maxWidth >= 600.dp
+                if (isWideScreen) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    CalculatorMode.entries.forEachIndexed { index, mode ->
+                                        SegmentedButton(
+                                            selected = calculatorMode == mode,
+                                            onClick = { calculatorMode = mode },
+                                            shape = SegmentedButtonDefaults.itemShape(index, CalculatorMode.entries.size),
+                                            label = { Text(stringResource(mode.label)) }
+                                        )
+                                    }
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AnimatedContent(
+                                        targetState = calculatorMode,
+                                        transitionSpec = {
+                                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                            GearMotion.directionalSlide(dir)
+                                        },
+                                        label = "CalculatorModeTransition"
+                                    ) { mode ->
+                                        when (mode) {
+                                            CalculatorMode.STACK -> MultiCompoundStackScreen(stackViewModel, logDose, addVial)
+                                            CalculatorMode.PEPTIDE -> PeptideReconstitutionScreen(peptideViewModel, logDose, addVial)
+                                            CalculatorMode.BLEND -> MultiPeptideBlendScreen(blendViewModel, logDose, addVial)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        AnimatedContent(
-                            targetState = calculatorMode,
-                            transitionSpec = {
-                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                GearMotion.directionalSlide(dir)
-                            },
-                            label = "CalculatorModeTransition",
-                            modifier = Modifier.weight(1f)
-                        ) { activeMode ->
-                            when (activeMode) {
-                                CalculatorMode.STACK -> MultiCompoundStackScreen(stackViewModel, logDose, addVial)
-                                CalculatorMode.PEPTIDE -> PeptideReconstitutionScreen(peptideViewModel, logDose, addVial)
-                                CalculatorMode.BLEND -> MultiPeptideBlendScreen(blendViewModel, logDose, addVial)
+                        VerticalDivider(modifier = Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (destination) {
+                                AppDestination.CALCULATE, AppDestination.LOG -> LogScreen(
+                                    viewModel = trackerViewModel,
+                                    section = logSection,
+                                    onSectionChange = { logSection = it }
+                                )
+                                AppDestination.VIALS -> VialTrackingScreen(trackerViewModel)
                             }
                         }
                     }
-                    AppDestination.LOG -> LogScreen(
-                        viewModel = trackerViewModel,
-                        section = logSection,
-                        onSectionChange = { logSection = it }
-                    )
-                    AppDestination.VIALS -> VialTrackingScreen(trackerViewModel)
+                } else {
+                    AnimatedContent(
+                        targetState = destination,
+                        transitionSpec = {
+                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                            GearMotion.directionalSlide(dir)
+                        },
+                        label = "DestinationTransition",
+                        modifier = Modifier.fillMaxSize()
+                    ) { current ->
+                        when (current) {
+                            AppDestination.CALCULATE -> Column(modifier = Modifier.fillMaxSize()) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    CalculatorMode.entries.forEachIndexed { index, mode ->
+                                        SegmentedButton(
+                                            selected = calculatorMode == mode,
+                                            onClick = { calculatorMode = mode },
+                                            shape = SegmentedButtonDefaults.itemShape(index, CalculatorMode.entries.size),
+                                            label = { Text(stringResource(mode.label)) }
+                                        )
+                                    }
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    AnimatedContent(
+                                        targetState = calculatorMode,
+                                        transitionSpec = {
+                                            val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                            GearMotion.directionalSlide(dir)
+                                        },
+                                        label = "CalculatorModeTransition"
+                                    ) { mode ->
+                                        when (mode) {
+                                            CalculatorMode.STACK -> MultiCompoundStackScreen(stackViewModel, logDose, addVial)
+                                            CalculatorMode.PEPTIDE -> PeptideReconstitutionScreen(peptideViewModel, logDose, addVial)
+                                            CalculatorMode.BLEND -> MultiPeptideBlendScreen(blendViewModel, logDose, addVial)
+                                        }
+                                    }
+                                }
+                            }
+                            AppDestination.LOG -> LogScreen(
+                                viewModel = trackerViewModel,
+                                section = logSection,
+                                onSectionChange = { logSection = it }
+                            )
+                            AppDestination.VIALS -> VialTrackingScreen(trackerViewModel)
+                        }
+                    }
                 }
             }
         }
     }
 
     pendingRestore?.let { restore ->
+        val values = restore.values
         val summary = restore.summary
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
-            title = { Text("Replace all data?") },
+            title = { Text(stringResource(R.string.restore_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("This replaces your presets, log, vials and reminders with the backup.")
+                    Text(stringResource(R.string.restore_body))
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(12.dp),
@@ -414,18 +489,20 @@ fun MainAppScreen(
                         ) {
                             summary.exportedAtMillis?.let {
                                 Text(
-                                    "Exported ${formatDate(it)}",
+                                    stringResource(R.string.restore_exported_on, formatDate(it)),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
-                                "${summary.presets} presets  •  ${summary.logEntries} log entries",
+                                pluralStringResource(R.plurals.restore_presets, summary.presets, summary.presets) + "  •  " +
+                                    pluralStringResource(R.plurals.restore_log_entries, summary.logEntries, summary.logEntries),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "${summary.vials} vials  •  ${summary.reminders} reminders",
+                                pluralStringResource(R.plurals.restore_vials, summary.vials, summary.vials) + "  •  " +
+                                    pluralStringResource(R.plurals.restore_reminders, summary.reminders, summary.reminders),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -435,24 +512,109 @@ fun MainAppScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val previous = BackupManager.currentValues(context)
-                    BackupManager.replaceAll(context, restore.values)
-                    reloadAll()
-                    pendingRestore = null
-                    var undone = false
-                    messages.offerUndo("Backup restored") {
-                        if (undone) return@offerUndo
-                        undone = true
-                        BackupManager.replaceAll(context, previous)
+                    scope.launch {
+                        val previous = backup.currentValues()
+                        val restored = backup.replaceAll(values)
                         reloadAll()
+                        pendingRestore = null
+                        if (restored) {
+                            var undone = false
+                            messages.offerUndo(resources.getString(R.string.backup_restored)) {
+                                if (undone) return@offerUndo
+                                undone = true
+                                scope.launch {
+                                    backup.replaceAll(previous)
+                                    reloadAll()
+                                }
+                            }
+                        } else {
+                            messages.show(resources.getString(R.string.backup_restore_failed))
+                        }
                     }
                 }) {
-                    Text("Replace")
+                    Text(stringResource(R.string.replace))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingRestore = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
+    }
+}
+
+/** A backup read from disk, held with its counts until the user confirms the restore. */
+private data class PendingRestore(
+    val values: Map<String, String>,
+    val summary: BackupSummary
+)
+
+private data class OnboardingPage(@StringRes val title: Int, @StringRes val body: Int, val icon: ImageVector)
+
+private val ONBOARDING_PAGES = listOf(
+    OnboardingPage(R.string.onboarding_marks_title, R.string.onboarding_marks_body, Icons.Outlined.Science),
+    OnboardingPage(R.string.onboarding_rounding_title, R.string.onboarding_rounding_body, Icons.Outlined.Check),
+    OnboardingPage(R.string.onboarding_log_title, R.string.onboarding_log_body, Icons.Outlined.CalendarMonth)
+)
+
+@Composable
+fun OnboardingScreen(onFinish: () -> Unit) {
+    val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGES.size })
+    val scope = rememberCoroutineScope()
+    val lastPage = ONBOARDING_PAGES.lastIndex
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+    ) {
+        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
+            val content = ONBOARDING_PAGES[page]
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+            ) {
+                Icon(content.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(56.dp))
+                Text(stringResource(content.title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text(
+                    stringResource(content.body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(ONBOARDING_PAGES.size) { i ->
+                Box(
+                    modifier = Modifier
+                        .size(if (pagerState.currentPage == i) 10.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (pagerState.currentPage == i) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                )
+            }
+        }
+        Button(
+            onClick = {
+                if (pagerState.currentPage < lastPage) {
+                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                } else {
+                    onFinish()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(if (pagerState.currentPage < lastPage) R.string.next else R.string.get_started))
+        }
+        if (pagerState.currentPage > 0) {
+            TextButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
+                Text(stringResource(R.string.back))
+            }
+        }
     }
 }

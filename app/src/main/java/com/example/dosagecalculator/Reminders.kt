@@ -25,6 +25,17 @@ const val EXTRA_REMINDER_ID = "reminder_id"
 
 fun reminderNotificationId(reminderId: String): Int = reminderId.hashCode()
 
+/** Alarm scheduling, behind an interface so ViewModel tests can record calls instead of using AlarmManager. */
+interface ReminderAlarms {
+    fun schedule(reminder: ReminderRecord)
+    fun cancel(reminderId: String)
+}
+
+class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
+    override fun schedule(reminder: ReminderRecord) = ReminderScheduler.schedule(context, reminder)
+    override fun cancel(reminderId: String) = ReminderScheduler.cancel(context, reminderId)
+}
+
 object ReminderScheduler {
     /** Inexact on purpose: exact alarms need extra permissions, and a few minutes' slack is fine here. */
     fun schedule(context: Context, reminder: ReminderRecord) {
@@ -56,14 +67,14 @@ object ReminderScheduler {
     }
 
     fun rescheduleAll(context: Context) {
-        TrackingStore.loadReminders(context).items.forEach { schedule(context, it) }
+        context.appContainer.tracking.reminders().items.forEach { schedule(context, it) }
     }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Injection reminders",
+            context.getString(R.string.reminder_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         )
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -87,7 +98,7 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_REMINDER -> {
                 val reminderId = intent.data?.lastPathSegment ?: return
-                val reminder = TrackingStore.loadReminders(context).items
+                val reminder = context.appContainer.tracking.reminders().items
                     .find { it.id == reminderId } ?: return
                 if (!reminder.enabled) return
                 showNotification(context, reminder)
@@ -117,14 +128,14 @@ class ReminderReceiver : BroadcastReceiver() {
         ).joinToString("\n")
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("Injection reminder")
+            .setContentTitle(context.getString(R.string.reminder_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openAppIntent(context, ACTION_OPEN_LOG, reminder.id, requestCode = 0))
             .addAction(
                 0,
-                "Log Now",
+                context.getString(R.string.reminder_log_now),
                 openAppIntent(context, ACTION_LOG_DOSE, reminder.id, requestCode = 1)
             )
             .setAutoCancel(true)
@@ -134,14 +145,15 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     private fun lowStockNote(context: Context, reminder: ReminderRecord): String? {
-        val reminders = TrackingStore.loadReminders(context).items
-        val entries = TrackingStore.loadLog(context).items
+        val tracking = context.appContainer.tracking
+        val reminders = tracking.reminders().items
+        val entries = tracking.log().items
         val now = System.currentTimeMillis()
-        val lowVial = TrackingStore.loadVials(context).items.find { vial ->
+        val lowVial = tracking.vials().items.find { vial ->
             reminderForVial(vial, reminders, entries)?.id == reminder.id &&
                 forecastVial(vial, reminders, entries, now)?.isLow == true
         } ?: return null
-        return "${lowVial.name} is running low"
+        return context.getString(R.string.vial_running_low, lowVial.name)
     }
 
     private fun openAppIntent(

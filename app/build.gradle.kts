@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Release signing comes from the git-ignored keystore.properties. Without it, release builds
+// are simply left unsigned, so the project still builds on any machine.
+val keystoreProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
+    Properties().apply { file.inputStream().use(::load) }
 }
 
 android {
@@ -13,10 +21,25 @@ android {
         applicationId = "com.example.dosagecalculator"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 6
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (keystoreProps != null) {
+            create("release") {
+                val passFilePath = keystoreProps.getProperty("passwordFile") ?: error("Missing passwordFile property")
+                val storeFilePath = keystoreProps.getProperty("storeFile") ?: error("Missing storeFile property")
+                val alias = keystoreProps.getProperty("keyAlias") ?: error("Missing keyAlias property")
+                val password = rootProject.file(passFilePath).readText().trim()
+                storeFile = rootProject.file(storeFilePath)
+                storePassword = password
+                keyAlias = alias
+                keyPassword = password
+            }
+        }
     }
 
     buildTypes {
@@ -24,7 +47,25 @@ android {
             optimization {
                 enable = true
             }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystoreProps != null) signingConfig = signingConfigs.getByName("release")
         }
+        // Same code and R8 optimisation as release, but its own package and the debug key, so the
+        // :smoketest module can install and drive it next to your real install without touching it.
+        create("qa") {
+            initWith(getByName("release"))
+            optimization {
+                enable = true
+            }
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
+    }
+    testOptions {
+        // Lets ViewModel and storage tests run on the JVM without stubbing android.util.Log.
+        unitTests.isReturnDefaultValues = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -46,10 +87,14 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.material.icons.extended)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
     testImplementation(libs.junit)
     testImplementation(libs.orgjson)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

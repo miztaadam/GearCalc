@@ -6,20 +6,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.Calendar
 import java.util.TimeZone
 
 class StorageAndTrackingTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private fun preset(name: String, marker: Int) = JSONObject().put("name", name).put("marker", marker)
 
     // Preset names
 
     @Test
     fun savingSameNameReplacesInsteadOfDuplicating() {
-        val first = StorageHelper.upsertByName(null, "name", preset("Bulk", 1))
-        val second = StorageHelper.upsertByName(first, "name", preset("bulk", 2))
+        val first = upsertByName(null, "name", preset("Bulk", 1))
+        val second = upsertByName(first, "name", preset("bulk", 2))
         val array = JSONArray(second)
         assertEquals(1, array.length())
         assertEquals(2, array.getJSONObject(0).getInt("marker"))
@@ -28,7 +33,7 @@ class StorageAndTrackingTest {
     @Test
     fun savingOverLegacyDuplicatesLeavesOneEntry() {
         val legacy = JSONArray().put(preset("Bulk", 1)).put(preset("Cut", 2)).put(preset("Bulk", 3))
-        val array = JSONArray(StorageHelper.upsertByName(legacy.toString(), "name", preset("Bulk", 4)))
+        val array = JSONArray(upsertByName(legacy.toString(), "name", preset("Bulk", 4)))
         assertEquals(2, array.length())
         assertEquals(4, array.getJSONObject(0).getInt("marker"))
         assertEquals("Cut", array.getJSONObject(1).getString("name"))
@@ -37,14 +42,14 @@ class StorageAndTrackingTest {
     @Test
     fun deletingRemovesOnlyOneLegacyDuplicate() {
         val legacy = JSONArray().put(preset("Bulk", 1)).put(preset("Bulk", 2))
-        val (updated, removed) = StorageHelper.removeFirstByName(legacy.toString(), "name", "Bulk")
+        val (updated, removed) = removeFirstByName(legacy.toString(), "name", "Bulk")
         assertEquals(1, JSONArray(updated).length())
         assertEquals(1, JSONObject(removed!!).getInt("marker"))
     }
 
     @Test
     fun deletingMissingNameReturnsNothing() {
-        val (_, removed) = StorageHelper.removeFirstByName("[]", "name", "Nope")
+        val (_, removed) = removeFirstByName("[]", "name", "Nope")
         assertNull(removed)
     }
 
@@ -54,15 +59,15 @@ class StorageAndTrackingTest {
     fun oneCorruptEntryDoesNotLoseTheOthers() {
         val good = """{"cycleName":"A","compounds":[]}"""
         val bad = """{"compounds":[]}"""
-        val loaded = parseJsonList("[$good,$bad,$good]", StorageHelper::cycleFromJson)
+        val loaded = parseJsonList("[$good,$bad,$good]", ::cycleFromJson)
         assertEquals(2, loaded.items.size)
         assertEquals(1, loaded.skipped)
     }
 
     @Test
     fun corruptListIsCountedRatherThanReadAsEmpty() {
-        assertEquals(1, parseJsonList("not json", StorageHelper::cycleFromJson).skipped)
-        assertEquals(0, parseJsonList(null, StorageHelper::cycleFromJson).skipped)
+        assertEquals(1, parseJsonList("not json", ::cycleFromJson).skipped)
+        assertEquals(0, parseJsonList(null, ::cycleFromJson).skipped)
     }
 
     @Test
@@ -71,7 +76,7 @@ class StorageAndTrackingTest {
             """{"presetName":"Old","bacWater":"3","vialVol":"3","targetDose":"500",
                "peptides":[{"name":"BPC-157","mg":"5"}]}"""
         )
-        val blend = StorageHelper.blendFromJson(legacy)
+        val blend = blendFromJson(legacy)
         assertEquals("Old", blend.presetName)
         assertEquals("3", blend.bacWater)
         assertEquals(0, blend.primaryIndex)
@@ -81,7 +86,7 @@ class StorageAndTrackingTest {
     @Test
     fun peptidePresetSavedBeforeThisVersionStillLoads() {
         val json = """{"Mine":{"name":"BPC-157","vial":"5","bac":"2","dose":"250"}}"""
-        val preset = StorageHelper.parsePeptides(json).items.single()
+        val preset = parsePeptides(json).items.single()
         assertEquals("Mine", preset.presetName)
         assertEquals("", preset.syringeLabel)
     }
@@ -100,6 +105,15 @@ class StorageAndTrackingTest {
         val restored = injectionFromJson(JSONObject(entry.toJson().toString()))
         assertNull(restored.vialId)
         assertNull(restored.volumeMl)
+    }
+
+    @Test
+    fun kitLinkAndKitsSurviveJson() {
+        val entry = InjectionEntry("1", 1000L, HGH_COMPOUND, "2", "IU", "", kitId = "k")
+        assertEquals(entry, injectionFromJson(JSONObject(entry.toJson().toString())))
+        val kit = HghKit("k", "Kit", 5, 36.0, 3.0, HghCadence.FIVE_TWO, 5L, finishedAtMillis = 9L)
+        assertEquals(kit, kitFromJson(JSONObject(kit.toJson().toString())))
+        assertNull(kitFromJson(JSONObject(kit.copy(finishedAtMillis = null).toJson().toString())).finishedAtMillis)
     }
 
     @Test
@@ -168,6 +182,35 @@ class StorageAndTrackingTest {
     }
 
     @Test
+    fun settingsRepositorySavesAndReadsValues() {
+        val testStore = TestStore(folder.root)
+        try {
+            val settings = SettingsRepository(testStore.store)
+            assertTrue(settings.darkMode)
+            assertFalse(settings.appLock)
+            assertFalse(settings.onboardingDone)
+
+            settings.darkMode = false
+            settings.appLock = true
+            settings.onboardingDone = true
+            settings.lastDestination = "CALCULATOR"
+
+            assertFalse(settings.darkMode)
+            assertTrue(settings.appLock)
+            assertTrue(settings.onboardingDone)
+            assertEquals("CALCULATOR", settings.lastDestination)
+        } finally {
+            testStore.close()
+        }
+    }
+
+    @Test
+    fun formatFixedEnforcesDotDecimal() {
+        assertEquals("0.13", formatFixed(0.125, 2))
+        assertEquals("2.50", formatFixed(2.5, 2))
+    }
+
+    @Test
     fun explicitJsonNullsOnOptionalFieldsDoNotDropRecords() {
         val entry = injectionFromJson(
             JSONObject("""{"id":"1","takenAt":1000,"compound":"Test","doseAmount":"100","doseUnit":"mg","site":"","vialId":null,"volumeMl":null,"reminderId":null}""")
@@ -194,32 +237,32 @@ class StorageAndTrackingTest {
     fun sharedCrossPlatformBackupFixtureParsesCleanly() {
         val fixture = File("../fixtures/backup-v1.json").takeIf { it.exists() }
             ?: File("fixtures/backup-v1.json")
-        val read = readBackup(fixture.readText(), StorageHelper.backupKeys.toSet())
+        val read = readBackup(fixture.readText(), StoreKeys.backupKeys.toSet())
         assertTrue(read is BackupRead.Valid)
         val values = (read as BackupRead.Valid).values
 
-        val cycles = parseJsonList(values["saved_cycles_list"], StorageHelper::cycleFromJson)
+        val cycles = parseJsonList(values[StoreKeys.SAVED_CYCLES], ::cycleFromJson)
         assertEquals(0, cycles.skipped)
         assertEquals("Winter Bulk", cycles.items.single().cycleName)
 
-        val blends = parseJsonList(values["saved_blend_presets_v2"], StorageHelper::blendFromJson)
+        val blends = parseJsonList(values[StoreKeys.SAVED_BLENDS], ::blendFromJson)
         assertEquals(0, blends.skipped)
         assertEquals("Wolverine", blends.items.single().presetName)
 
-        val peptides = StorageHelper.parsePeptides(values["saved_peptide_presets"])
+        val peptides = parsePeptides(values[StoreKeys.SAVED_PEPTIDES])
         assertEquals(0, peptides.skipped)
         assertEquals("Recovery", peptides.items.single().presetName)
 
-        val log = parseJsonList(values[TrackingStore.KEY_LOG], ::injectionFromJson)
+        val log = parseJsonList(values[StoreKeys.LOG], ::injectionFromJson)
         assertEquals(0, log.skipped)
         assertNull(log.items.single().vialId)
         assertEquals("r1", log.items.single().reminderId)
 
-        val vials = parseJsonList(values[TrackingStore.KEY_VIALS], ::vialFromJson)
+        val vials = parseJsonList(values[StoreKeys.VIALS], ::vialFromJson)
         assertEquals(0, vials.skipped)
         assertNull(vials.items.single().discardAtMillis)
 
-        val reminders = parseJsonList(values[TrackingStore.KEY_REMINDERS], ::reminderFromJson)
+        val reminders = parseJsonList(values[StoreKeys.REMINDERS], ::reminderFromJson)
         assertEquals(0, reminders.skipped)
         assertEquals(listOf(0, 3), reminders.items.single().weekOffsets)
 

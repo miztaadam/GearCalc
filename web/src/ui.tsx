@@ -18,7 +18,6 @@ import {
   formatMark,
   formatVolume,
   readingWarnings,
-  recommendSyringe,
   sanitizeDecimalInput,
   type SyringeOption,
   type SyringeReading,
@@ -962,7 +961,6 @@ export function ResultBar({
   segments,
   problems,
   warnings,
-  onSelectSyringe,
   onLogDose,
 }: {
   syringe: SyringeOption
@@ -970,13 +968,11 @@ export function ResultBar({
   segments: SyringeSegment[]
   problems: string[]
   warnings?: string[]
-  onSelectSyringe?: (s: SyringeOption) => void
   onLogDose: () => void
 }) {
   // Wide screens have a standing panel with room for the full-height syringe.
   const compact = !useMediaQuery('(min-width: 1040px)')
   const activeWarnings = reading === null ? [] : (warnings ?? readingWarnings(reading, syringe))
-  const recommended = reading && onSelectSyringe ? recommendSyringe(reading.exactMl, syringe) : null
   const warningAnnouncement = activeWarnings.length ? `. Warnings: ${activeWarnings.join(' ')}` : ''
   return (
     <div className={`result-bar ${reading === null ? 'blocked' : ''}`}>
@@ -1005,16 +1001,6 @@ export function ResultBar({
           {activeWarnings.map((w) => (
             <WarningText key={w}>{w}</WarningText>
           ))}
-          {recommended && onSelectSyringe && (
-            <button
-              type="button"
-              className="btn outlined full syringe-fit-btn"
-              onClick={() => onSelectSyringe(recommended)}
-            >
-              <Icon name="swap" size={16} />
-              Switch to {recommended.label}
-            </button>
-          )}
         </>
       )}
     </div>

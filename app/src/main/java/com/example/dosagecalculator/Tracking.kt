@@ -1,11 +1,5 @@
 package com.example.dosagecalculator
 
-import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.max
@@ -30,7 +24,9 @@ data class InjectionEntry(
     val vialId: String? = null,
     val volumeMl: Double? = null,
     val reminderId: String? = null,
-    val stackDraws: List<VialDraw> = emptyList()
+    val stackDraws: List<VialDraw> = emptyList(),
+    /** The HGH kit this dose counts toward, if any. */
+    val kitId: String? = null
 )
 
 data class VialRecord(
@@ -55,7 +51,9 @@ data class ReminderRecord(
     val cycleWeeks: Double? = null,
     val presetName: String? = null,
     /** Days after the first dose in each repeating week. Empty means evenly spaced doses. */
-    val weekOffsets: List<Int> = emptyList()
+    val weekOffsets: List<Int> = emptyList(),
+    /** Which calculator [presetName] belongs to, since presets of different kinds can share a name. */
+    val presetKind: PresetKind = PresetKind.STACK
 )
 
 /** The injection being added or edited. It's held in the ViewModel so it survives rotation. */
@@ -69,7 +67,8 @@ data class LogDraft(
     val vialId: String?,
     val reminderId: String?,
     val editingId: String? = null,
-    val stackDraws: List<VialDraw> = emptyList()
+    val stackDraws: List<VialDraw> = emptyList(),
+    val kitId: String? = null
 )
 
 /** What a calculator hands to the log form. A multi-compound stack lists one draw per compound. */
@@ -87,8 +86,27 @@ data class VialDraft(
     val name: String = "",
     val totalMlInput: String = "",
     val drawMlInput: String = "",
-    val frequencyLabel: String = DEFAULT_FREQUENCY.label
+    val frequencyLabel: String = DEFAULT_FREQUENCY.label,
+    /** Set when editing an existing vial rather than adding one. */
+    val editingId: String? = null,
+    val remainingMlInput: String = "",
+    val mixedAtMillis: Long? = null,
+    val discardAtMillis: Long? = null
 )
+
+fun VialRecord.toDraft(): VialDraft = VialDraft(
+    name = name,
+    totalMlInput = trimNumber(totalMl),
+    drawMlInput = plannedDrawMl?.let(::trimNumber).orEmpty(),
+    frequencyLabel = plannedFrequencyLabel ?: DEFAULT_FREQUENCY.label,
+    editingId = id,
+    remainingMlInput = trimNumber(remainingMl),
+    mixedAtMillis = mixedAtMillis,
+    discardAtMillis = discardAtMillis
+)
+
+/** A common discard window for reconstituted vials; the product's own labelling takes priority. */
+const val DEFAULT_DISCARD_DAYS = 28
 
 val INJECTION_SITES = listOf(
     "Left glute", "Right glute",
@@ -97,7 +115,7 @@ val INJECTION_SITES = listOf(
     "Left abdomen", "Right abdomen"
 )
 
-val DOSE_UNITS = listOf("mg", "mcg")
+val DOSE_UNITS = listOf("mg", "mcg", "IU")
 
 // ────────────────────────────────────────────────
 // Vial and date helpers
@@ -148,166 +166,4 @@ private fun convertDay(millis: Long, from: TimeZone, to: TimeZone): Long {
             source.get(Calendar.DAY_OF_MONTH)
         )
     }.timeInMillis
-}
-
-// ────────────────────────────────────────────────
-// JSON
-// ────────────────────────────────────────────────
-
-internal fun InjectionEntry.toJson(): JSONObject = JSONObject()
-    .put("id", id)
-    .put("takenAt", takenAtMillis)
-    .put("compound", compound)
-    .put("doseAmount", doseAmount)
-    .put("doseUnit", doseUnit)
-    .put("site", site)
-    .apply {
-        vialId?.let { put("vialId", it) }
-        volumeMl?.let { put("volumeMl", it) }
-        reminderId?.let { put("reminderId", it) }
-        if (stackDraws.isNotEmpty()) {
-            put("stackDraws", JSONArray().apply {
-                stackDraws.forEach {
-                    put(JSONObject().put("vialId", it.vialId).put("volumeMl", it.volumeMl))
-                }
-            })
-        }
-    }
-
-internal fun injectionFromJson(obj: JSONObject) = InjectionEntry(
-    id = obj.getString("id"),
-    takenAtMillis = obj.getLong("takenAt"),
-    compound = obj.getString("compound"),
-    doseAmount = obj.getString("doseAmount"),
-    doseUnit = obj.getString("doseUnit"),
-    site = obj.optString("site", ""),
-    vialId = if (!obj.isNull("vialId")) obj.getString("vialId") else null,
-    volumeMl = if (!obj.isNull("volumeMl")) obj.getDouble("volumeMl") else null,
-    reminderId = if (!obj.isNull("reminderId")) obj.getString("reminderId") else null,
-    stackDraws = obj.optJSONArray("stackDraws")?.let { array ->
-        (0 until array.length()).map { index ->
-            val draw = array.getJSONObject(index)
-            VialDraw(draw.getString("vialId"), draw.getDouble("volumeMl"))
-        }
-    }.orEmpty()
-)
-
-internal fun VialRecord.toJson(): JSONObject = JSONObject()
-    .put("id", id)
-    .put("name", name)
-    .put("totalMl", totalMl)
-    .put("remainingMl", remainingMl)
-    .put("mixedAt", mixedAtMillis)
-    .apply {
-        discardAtMillis?.let { put("discardAt", it) }
-        plannedDrawMl?.let { put("plannedDrawMl", it) }
-        plannedFrequencyLabel?.let { put("plannedFrequencyLabel", it) }
-    }
-
-internal fun vialFromJson(obj: JSONObject) = VialRecord(
-    id = obj.getString("id"),
-    name = obj.getString("name"),
-    totalMl = obj.getDouble("totalMl"),
-    remainingMl = obj.getDouble("remainingMl"),
-    mixedAtMillis = obj.getLong("mixedAt"),
-    discardAtMillis = if (!obj.isNull("discardAt")) obj.getLong("discardAt") else null,
-    plannedDrawMl = if (!obj.isNull("plannedDrawMl")) obj.getDouble("plannedDrawMl") else null,
-    plannedFrequencyLabel =
-        if (!obj.isNull("plannedFrequencyLabel")) obj.getString("plannedFrequencyLabel") else null
-)
-
-internal fun ReminderRecord.toJson(): JSONObject = JSONObject()
-    .put("id", id)
-    .put("label", label)
-    .put("frequencyLabel", frequencyLabel)
-    .put("startMillis", startMillis)
-    .put("enabled", enabled)
-    .put("doseAmount", doseAmount)
-    .put("doseUnit", doseUnit)
-    .apply {
-        cycleWeeks?.let { put("cycleWeeks", it) }
-        presetName?.let { put("presetName", it) }
-        if (weekOffsets.isNotEmpty()) put("weekOffsets", JSONArray(weekOffsets))
-    }
-
-internal fun reminderFromJson(obj: JSONObject) = ReminderRecord(
-    id = obj.getString("id"),
-    label = obj.getString("label"),
-    frequencyLabel = obj.getString("frequencyLabel"),
-    startMillis = obj.getLong("startMillis"),
-    enabled = obj.optBoolean("enabled", true),
-    doseAmount = obj.optString("doseAmount", ""),
-    doseUnit = obj.optString("doseUnit", DOSE_UNITS[0]),
-    cycleWeeks = if (!obj.isNull("cycleWeeks")) obj.getDouble("cycleWeeks") else null,
-    presetName = if (!obj.isNull("presetName")) obj.getString("presetName") else null,
-    weekOffsets = obj.optJSONArray("weekOffsets")?.let { array ->
-        (0 until array.length()).map(array::getInt)
-    }.orEmpty()
-)
-
-internal fun <T> parseJsonList(json: String?, parse: (JSONObject) -> T): Loaded<T> {
-    if (json.isNullOrBlank()) return Loaded(emptyList())
-    val array = try {
-        JSONArray(json)
-    } catch (_: JSONException) {
-        return Loaded(emptyList(), skipped = 1)
-    }
-    val items = mutableListOf<T>()
-    var skipped = 0
-    for (i in 0 until array.length()) {
-        try {
-            items += parse(array.getJSONObject(i))
-        } catch (_: JSONException) {
-            skipped++
-        }
-    }
-    return Loaded(items, skipped)
-}
-
-internal fun <T> listToJson(items: List<T>, toJson: (T) -> JSONObject): String =
-    JSONArray().apply { items.forEach { put(toJson(it)) } }.toString()
-
-// ────────────────────────────────────────────────
-// Storage
-// ────────────────────────────────────────────────
-
-object TrackingStore {
-    internal const val KEY_LOG = "injection_log"
-    internal const val KEY_VIALS = "tracked_vials"
-    internal const val KEY_REMINDERS = "injection_reminders"
-
-    fun loadLog(context: Context) = load(context, KEY_LOG, ::injectionFromJson)
-    fun loadVials(context: Context) = load(context, KEY_VIALS, ::vialFromJson)
-    fun loadReminders(context: Context) = load(context, KEY_REMINDERS, ::reminderFromJson)
-
-    fun saveLog(context: Context, entries: List<InjectionEntry>) =
-        save(context, KEY_LOG, entries) { it.toJson() }
-
-    fun saveVials(context: Context, vials: List<VialRecord>) =
-        save(context, KEY_VIALS, vials) { it.toJson() }
-
-    fun saveReminders(context: Context, reminders: List<ReminderRecord>) =
-        save(context, KEY_REMINDERS, reminders) { it.toJson() }
-
-    private fun <T> load(context: Context, key: String, parse: (JSONObject) -> T): Loaded<T> {
-        val prefs = StorageHelper.prefs(context)
-        val raw = prefs.getString(key, null)
-        val loaded = parseJsonList(raw, parse)
-        // Lists are rewritten whole, so set aside anything unreadable before the next save drops it.
-        if (loaded.skipped > 0) keepUnreadableCopy(prefs, key, raw)
-        return loaded
-    }
-
-    private fun keepUnreadableCopy(prefs: SharedPreferences, key: String, raw: String?) {
-        prefs.edit { putString("${key}_unreadable", raw) }
-    }
-
-    private fun <T> save(
-        context: Context,
-        key: String,
-        items: List<T>,
-        toJson: (T) -> JSONObject
-    ) {
-        StorageHelper.prefs(context).edit { putString(key, listToJson(items, toJson)) }
-    }
 }

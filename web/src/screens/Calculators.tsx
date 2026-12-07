@@ -209,7 +209,6 @@ export function StackScreen({ vm, onLogDose, onAddVial }: { vm: Stack; onLogDose
         segments={(output?.lines ?? []).map((l, i) => ({ volumeMl: l.drawMl, color: colorAt(i) }))}
         problems={result.ok ? [] : result.problems}
         warnings={output ? stackWarnings(output, syringe) : undefined}
-        onSelectSyringe={vm.setSyringe}
         onLogDose={() => output && onLogDose(stackLogRequest(output))}
       />
     </div>
@@ -347,7 +346,6 @@ export function PeptideScreen({ vm, onLogDose, onAddVial }: { vm: Peptide; onLog
         segments={output ? [{ volumeMl: output.drawMl, color: 'var(--primary)' }] : []}
         problems={result.ok ? [] : result.problems}
         warnings={output ? peptideWarnings(output, syringe) : undefined}
-        onSelectSyringe={(s) => vm.update({ syringeLabel: s.label })}
         onLogDose={() =>
           output &&
           onLogDose({ compound: safeName, doseAmount: peptide.dose, doseUnit: 'mcg', volumeMl: output.drawMl })
@@ -514,7 +512,6 @@ export function BlendScreen({ vm, onLogDose, onAddVial }: { vm: Blend; onLogDose
         segments={output ? [{ volumeMl: output.drawMl, color: 'var(--primary)' }] : []}
         problems={result.ok ? [] : result.problems}
         warnings={output ? blendWarnings(output, syringe) : undefined}
-        onSelectSyringe={(s) => vm.update({ syringeLabel: s.label })}
         onLogDose={() => {
           if (!output) return
           const basis = peptideNames[blend.primaryIndex] ?? 'Peptide 1'

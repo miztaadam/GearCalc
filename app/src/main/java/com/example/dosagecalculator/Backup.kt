@@ -2,7 +2,8 @@ package com.example.dosagecalculator
 
 import android.content.Context
 import android.net.Uri
-import androidx.core.content.edit
+import androidx.annotation.StringRes
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -22,7 +23,7 @@ data class BackupSummary(
 
 sealed interface BackupRead {
     data class Valid(val values: Map<String, String>, val exportedAtMillis: Long? = null) : BackupRead
-    data class Failed(val message: String) : BackupRead
+    data class Failed(@StringRes val message: Int) : BackupRead
 }
 
 fun buildBackup(values: Map<String, String>, exportedAtMillis: Long): String {
@@ -37,19 +38,19 @@ fun buildBackup(values: Map<String, String>, exportedAtMillis: Long): String {
 
 /** Only known keys holding well-formed JSON are accepted, so a stray file can't plant arbitrary settings. */
 fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
-    if (text.length > MAX_BACKUP_CHARS) return BackupRead.Failed("That file is too large to be a backup.")
+    if (text.length > MAX_BACKUP_CHARS) return BackupRead.Failed(R.string.backup_too_large)
     return try {
         val root = JSONObject(text)
         val format = root.optInt("format", -1)
         when {
-            format < 1 -> BackupRead.Failed("That file isn't a Dosage Calculator backup.")
-            format > BACKUP_FORMAT -> BackupRead.Failed("That backup came from a newer version of the app.")
+            format < 1 -> BackupRead.Failed(R.string.backup_not_a_backup)
+            format > BACKUP_FORMAT -> BackupRead.Failed(R.string.backup_newer_version)
             else -> {
                 val data = root.getJSONObject("data")
                 val values = allowedKeys.filter { data.has(it) }.associateWith { data.getString(it) }
                 values.values.forEach(::requireJson)
                 if (values.isEmpty()) {
-                    BackupRead.Failed("That backup has nothing to restore.")
+                    BackupRead.Failed(R.string.backup_empty)
                 } else {
                     val exportedAt = root.optLong("exportedAt", -1L).takeIf { it > 0L }
                     BackupRead.Valid(values, exportedAt)
@@ -57,7 +58,7 @@ fun readBackup(text: String, allowedKeys: Set<String>): BackupRead {
             }
         }
     } catch (_: JSONException) {
-        BackupRead.Failed("That file isn't a valid backup.")
+        BackupRead.Failed(R.string.backup_invalid)
     }
 }
 
@@ -75,34 +76,38 @@ private fun countObjectKeys(json: String?): Int {
     return runCatching { JSONObject(json).length() }.getOrDefault(0)
 }
 
+/** Counts what a backup holds, for the restore confirmation. Read-only: nothing is written. */
 fun summarizeBackup(values: Map<String, String>, exportedAtMillis: Long? = null): BackupSummary {
-    val presets = countArray(values["saved_cycles_list"]) +
-        countArray(values["saved_blend_presets_v2"]) +
-        countObjectKeys(values["saved_peptide_presets"])
+    val presets = countArray(values[StoreKeys.SAVED_CYCLES]) +
+        countArray(values[StoreKeys.SAVED_BLENDS]) +
+        countObjectKeys(values[StoreKeys.SAVED_PEPTIDES])
     return BackupSummary(
         exportedAtMillis = exportedAtMillis,
         presets = presets,
-        logEntries = countArray(values[TrackingStore.KEY_LOG]),
-        vials = countArray(values[TrackingStore.KEY_VIALS]),
-        reminders = countArray(values[TrackingStore.KEY_REMINDERS])
+        logEntries = countArray(values[StoreKeys.LOG]),
+        vials = countArray(values[StoreKeys.VIALS]),
+        reminders = countArray(values[StoreKeys.REMINDERS])
     )
 }
 
-object BackupManager {
-    fun currentValues(context: Context): Map<String, String> {
-        val prefs = StorageHelper.prefs(context)
-        return StorageHelper.backupKeys.mapNotNull { key ->
-            prefs.getString(key, null)?.let { key to it }
-        }.toMap()
-    }
+class BackupManager(
+    private val store: AppStore,
+    private val tracking: TrackingRepository,
+    private val alarms: ReminderAlarms
+) {
+    fun currentValues(): Map<String, String> =
+        StoreKeys.backupKeys.mapNotNull { key -> store.string(key)?.let { key to it } }.toMap()
 
-    suspend fun exportTo(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        val json = buildBackup(currentValues(context), System.currentTimeMillis())
-        runCatching {
-            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                it.write(json.toByteArray())
-            }
-        }.isSuccess
+    suspend fun exportTo(context: Context, uri: Uri): Boolean {
+        // Every edit is already in memory, so the backup sees it whether or not it's on disk yet.
+        val json = buildBackup(currentValues(), System.currentTimeMillis())
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
+                    it.write(json.toByteArray())
+                }
+            }.isSuccess
+        }
     }
 
     suspend fun readFrom(context: Context, uri: Uri): BackupRead = withContext(Dispatchers.IO) {
@@ -120,24 +125,25 @@ object BackupManager {
                 }
             }
         }.getOrNull()
-        if (text == null) {
-            BackupRead.Failed("Couldn't open that file.")
-        } else {
-            readBackup(text, StorageHelper.backupKeys.toSet())
-        }
+        text?.let { readBackup(it, StoreKeys.restorableKeys.toSet()) }
+            ?: BackupRead.Failed(R.string.backup_cannot_open)
     }
 
-    /** Replaces all saved data with [values] and brings the reminder alarms in line with it. */
-    fun replaceAll(context: Context, values: Map<String, String>) {
-        TrackingStore.loadReminders(context).items.forEach {
-            ReminderScheduler.cancel(context, it.id)
-        }
-        StorageHelper.prefs(context).edit(commit = true) {
-            StorageHelper.backupKeys.forEach { key ->
+    /**
+     * Replaces all saved data with [values] in one edit, upgrades anything from an older backup,
+     * and brings the reminder alarms in line. Returns false if writing to disk failed.
+     */
+    suspend fun replaceAll(values: Map<String, String>): Boolean {
+        tracking.reminders().items.forEach { alarms.cancel(it.id) }
+        store.edit { prefs ->
+            StoreKeys.restorableKeys.forEach { key ->
+                val prefKey = stringPreferencesKey(key)
                 val value = values[key]
-                if (value == null) remove(key) else putString(key, value)
+                if (value == null) prefs.remove(prefKey) else prefs[prefKey] = value
             }
         }
-        ReminderScheduler.rescheduleAll(context)
+        Migrations.run(store)
+        tracking.reminders().items.forEach(alarms::schedule)
+        return runCatching { store.flush() }.isSuccess
     }
 }

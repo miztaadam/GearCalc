@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -31,7 +32,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dosagecalculator.ui.theme.LocalGearColors
-import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -65,10 +65,12 @@ fun SyringeGraphic(
 
     val totalMl = segments.sumOf { it.volumeMl }
     val isOver = totalMl > syringe.capacityMl + EPSILON
-    val description = "Syringe filled to ${formatVolume(totalMl, syringe)} of ${syringe.label}" +
-        if (isOver) ", over capacity" else ""
+    val description = stringResource(
+        if (isOver) R.string.syringe_filled_over else R.string.syringe_filled,
+        formatVolume(totalMl, syringe),
+        syringe.label
+    )
 
-    // Spring-animate total fill fraction & nearest-mark position for smooth GPU-driven plunger motion.
     val targetFillRatio = (min(totalMl, syringe.capacityMl) / syringe.capacityMl).toFloat().coerceIn(0f, 1f)
     val animatedFillRatio by animateFloatAsState(
         targetValue = targetFillRatio,
@@ -77,9 +79,7 @@ fun SyringeGraphic(
     )
     val targetMarkRatio = if (markMl != null) {
         (min(markMl, syringe.capacityMl) / syringe.capacityMl).toFloat().coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    } else 0f
     val animatedMarkRatio by animateFloatAsState(
         targetValue = targetMarkRatio,
         animationSpec = GearMotion.PlungerSpring,
@@ -89,7 +89,7 @@ fun SyringeGraphic(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (compact) 46.dp else 56.dp)
+            .height(if (compact) 46.dp else 54.dp)
             .semantics { contentDescription = description }
     ) {
         val w = size.width
@@ -99,14 +99,13 @@ fun SyringeGraphic(
         val barrelEnd = max(barrelStart + 40f, w - plungerArea)
         val barrelWidth = barrelEnd - barrelStart
         val top = if (compact) 11.dp.toPx() else 13.dp.toPx()
-        val h = if (compact) 17.dp.toPx() else 22.dp.toPx()
+        val h = if (compact) 17.dp.toPx() else 21.dp.toPx()
         val mid = top + h / 2f
         val corner = 5.dp.toPx()
         val strokePx = 1.25.dp.toPx()
         val edgeColor = if (isOver) overflow else gear.glassEdge
         val pxPerMl = barrelWidth / syringe.capacityMl.toFloat()
 
-        // Scale each segment proportionally to the animated total fill so plunger & segments stay locked.
         val fillPx = animatedFillRatio * barrelWidth
         val fillX = barrelStart + fillPx
         val stopperWidth = 7.dp.toPx()
@@ -133,7 +132,6 @@ fun SyringeGraphic(
             endY = top + h
         )
 
-        // Needle & tapered hub
         drawLine(
             color = gear.glassEdge,
             start = Offset(1.dp.toPx(), mid),
@@ -150,7 +148,6 @@ fun SyringeGraphic(
         }
         drawPath(hubPath, brush = rodBrush)
 
-        // Plunger rod & thumb rest
         val rodStart = stopperX + stopperWidth - 1.dp.toPx()
         val thumbW = 4.5.dp.toPx()
         val rodEnd = w - thumbW
@@ -169,7 +166,6 @@ fun SyringeGraphic(
             cornerRadius = CornerRadius(2.dp.toPx())
         )
 
-        // Glass barrel body
         val borePath = Path().apply {
             addRoundRect(
                 RoundRect(
@@ -180,7 +176,6 @@ fun SyringeGraphic(
         }
         drawPath(borePath, brush = glassBrush)
 
-        // Clipped bore contents: liquid segments, cylindrical shading, adaptive ticks, rubber stopper
         clipPath(borePath) {
             if (fillPx > 0.5f && totalMl > EPSILON) {
                 var segX = barrelStart
@@ -231,20 +226,17 @@ fun SyringeGraphic(
                 }
             }
 
-            // Wet zone ticks (dark for readability over bright liquid)
             if (fillPx > 0.5f) {
                 clipRect(left = barrelStart, top = top, right = fillX, bottom = top + h) {
                     drawTicks(Color.Black.copy(alpha = 0.52f))
                 }
             }
-            // Dry zone ticks
             if (barrelEnd > fillX) {
                 clipRect(left = fillX, top = top, right = barrelEnd, bottom = top + h) {
                     drawTicks(gear.glassTick.copy(alpha = 0.88f))
                 }
             }
 
-            // Rubber plunger stopper + two seal ribs
             drawRoundRect(
                 color = gear.rubber,
                 topLeft = Offset(stopperX, top),
@@ -265,7 +257,6 @@ fun SyringeGraphic(
             )
         }
 
-        // Specular top highlight on glass barrel
         drawLine(
             color = Color.White.copy(alpha = if (gear.isDark) 0.28f else 0.55f),
             start = Offset(barrelStart + 6.dp.toPx(), top + 2.4.dp.toPx()),
@@ -274,7 +265,6 @@ fun SyringeGraphic(
             cap = StrokeCap.Round
         )
 
-        // Barrel outline & flange collar
         drawRoundRect(
             color = edgeColor,
             topLeft = Offset(barrelStart, top),
@@ -289,25 +279,16 @@ fun SyringeGraphic(
             cornerRadius = CornerRadius(1.5.dp.toPx())
         )
 
-        // Major graduation numeric labels below barrel
         val majorCount = floor(syringe.capacityMl / syringe.majorMarkMl + EPSILON).toInt()
         val labelTop = top + h + 3.dp.toPx()
         for (tick in 0..majorCount) {
             val tickMl = tick * syringe.majorMarkMl
             val tickX = barrelStart + tickMl.toFloat() * pxPerMl
-            val text = if (syringe.isU100) {
-                String.format(Locale.US, "%.0f", tickMl * 100.0)
-            } else {
-                String.format(Locale.US, "%.1f", tickMl)
-            }
+            val text = if (syringe.isU100) formatFixed(tickMl * 100.0, 0) else formatFixed(tickMl, 1)
             val layout = measurer.measure(text, labelStyle)
-            drawText(
-                layout,
-                topLeft = Offset(tickX - layout.size.width / 2f, labelTop)
-            )
+            drawText(layout, topLeft = Offset(tickX - layout.size.width / 2f, labelTop))
         }
 
-        // Nearest printed mark pointer above barrel
         if (markMl != null && !isOver) {
             val markX = barrelStart + animatedMarkRatio * barrelWidth
             val triHalf = 4.2.dp.toPx()
@@ -324,10 +305,7 @@ fun SyringeGraphic(
     }
 }
 
-/**
- * Clinical glass vial with spring-animated liquid level, specular glass streak, metallic crimp cap,
- * and rubber septum.
- */
+/** Clinical glass vial with spring-animated liquid level, metallic crimp cap, and specular streak. */
 @Composable
 fun VialGraphic(
     fraction: Float,
@@ -365,10 +343,8 @@ fun VialGraphic(
             close()
         }
 
-        // Glass body tint
         drawPath(bodyPath, color = gear.glass.copy(alpha = 0.55f))
 
-        // Liquid clipped inside vial
         val bottomY = py(81f)
         val fullY = py(33f)
         val liquidY = bottomY - animatedLevel.coerceIn(0f, 1.04f) * (bottomY - fullY)
@@ -394,7 +370,6 @@ fun VialGraphic(
                     topLeft = Offset(0f, liquidY),
                     size = Size(size.width, bottomY - liquidY + 2f)
                 )
-                // Liquid meniscus surface
                 drawOval(
                     color = Color.White.copy(alpha = 0.36f),
                     topLeft = Offset(px(4f), liquidY - py(2.4f)),
@@ -403,10 +378,7 @@ fun VialGraphic(
             }
         }
 
-        // Glass outline
         drawPath(bodyPath, color = gear.glassEdge, style = Stroke(1.2.dp.toPx()))
-
-        // Specular reflection line
         drawLine(
             color = Color.White.copy(alpha = if (gear.isDark) 0.28f else 0.6f),
             start = Offset(px(8.5f), py(38f)),
@@ -414,8 +386,6 @@ fun VialGraphic(
             strokeWidth = 1.5.dp.toPx(),
             cap = StrokeCap.Round
         )
-
-        // Metallic crimp cap & rubber septum
         drawRoundRect(
             brush = Brush.horizontalGradient(
                 colors = listOf(gear.rodLo, gear.rodHi, gear.rodLo),
