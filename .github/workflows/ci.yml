@@ -81,18 +81,19 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       # Build both APKs before the emulator starts. Running R8 while the emulator
-      # is up starves the 4-core runner and the emulator drops offline mid-test.
+      # is up starves the runner and the emulator drops offline mid-test.
       - name: Build the qa app and smoke test APKs
         run: ./gradlew --no-daemon :app:assembleQa :smoketest:assembleQa
 
       - name: Run the smoke test against the R8-optimised qa build
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          # Same image as local testing; the API 35 image crashed mid-test on CI.
+          api-level: "37.0"
           arch: x86_64
-          target: google_apis
+          target: google_apis_playstore
           profile: medium_phone
-          cores: 4
+          cores: 2
           ram-size: 4096M
           heap-size: 576M
           emulator-boot-timeout: 900
